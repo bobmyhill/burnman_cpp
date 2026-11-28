@@ -24,6 +24,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+docs = ["sphinx>=8.2,<9", "furo>=2024.8.6", "matplotlib>=3.6", "shapely>=2.0"]
 test = ["pytest>=7", "sympy>=1.10", "matplotlib>=3.6", "shapely>=2.0"]
 symbolic = ["sympy>=1.10"]
 examples = ["matplotlib>=3.6", "shapely>=2.0"]
@@ -36,6 +37,7 @@ cmake.version = ">=3.18"
 build-dir = "build/python/{wheel_tag}"
 wheel.packages = ["python/burnman_cpp"]
 sdist.include = [
+  "/.readthedocs.yaml", "/docs/**/*.rst", "/docs/**/*.py", "/docs/_static/figures/*.png", "/docs/_static/**/*.css",
   "/CMakeLists.txt", "/cmake/*.cmake", "/include/**/*.hpp", "/src/**/*.cpp", "/src/**/*.hpp",
   "/python/bindings/*.cpp", "/python/bindings/*.hpp",
   "/python/burnman_cpp/**/*.py", "/python/tests/*.py", "/examples/*.py",

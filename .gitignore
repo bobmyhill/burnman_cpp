@@ -6,6 +6,7 @@ contrib/
 
 # Build files
 build/
+docs/_build/
 bin/
 
 # Dev testing
