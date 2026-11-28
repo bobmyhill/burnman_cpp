@@ -662,6 +662,7 @@ py::dict property_grid_dict(const phase_diagrams::PropertyGrid &grid) {
   data["x"] = vector_list(grid.x);
   data["y"] = vector_list(grid.y);
   data["relaxed"] = grid.relaxed;
+  data["averaging_scheme"] = py::cast(grid.averaging_scheme).attr("name");
   data["resolved"] = grid.resolved;
   data["field_numbers"] = py::cast(grid.field_numbers).attr("tolist")();
   data["success"] = py::cast(grid.success).attr("tolist")();
@@ -724,6 +725,14 @@ phase_diagrams::PropertyGrid saved_property_grid(const py::dict &data) {
   grid.x = data["x"].cast<Eigen::VectorXd>();
   grid.y = data["y"].cast<Eigen::VectorXd>();
   grid.relaxed = data["relaxed"].cast<bool>();
+  if (data.contains("averaging_scheme")) {
+    const auto members = py::cast(types::AveragingType::VRH)
+                             .attr("__class__").attr("__members__").cast<py::dict>();
+    const auto name = data["averaging_scheme"].cast<std::string>();
+    if (!members.contains(py::str(name)))
+      throw py::value_error("Unknown averaging scheme: " + name);
+    grid.averaging_scheme = members[py::str(name)].cast<types::AveragingType>();
+  }
   grid.resolved = data["resolved"].cast<bool>();
   grid.field_numbers = data["field_numbers"].cast<Eigen::MatrixXi>();
   grid.success = data["success"].cast<decltype(grid.success)>();
@@ -1052,6 +1061,7 @@ void bind_phase_diagram(py::module_ &m) {
       .def_readonly("success", &PropertyGrid::success)
       .def_readonly("equilibrium_success", &PropertyGrid::equilibrium_success)
       .def_readonly("relaxed", &PropertyGrid::relaxed)
+      .def_readonly("averaging_scheme", &PropertyGrid::averaging_scheme)
       .def_readonly("resolved", &PropertyGrid::resolved)
       .def_property_readonly(
           "diagnostics",
@@ -1138,7 +1148,9 @@ averaging_scheme controls elastic averaging and defaults to VRH.
       }))
       .def("evaluate", &PropertyGridder::evaluate, py::arg("properties"),
            py::arg("x"), py::arg("y"), py::arg("relaxed"),
-           py::arg("store_solutions"), py::call_guard<py::gil_scoped_release>())
+           py::arg("store_solutions"),
+           py::arg("averaging_scheme") = types::AveragingType::VRH,
+           py::call_guard<py::gil_scoped_release>())
       .def("retry", &PropertyGridder::retry, py::arg("grid"),
            py::call_guard<py::gil_scoped_release>())
       .def("audit", &PropertyGridder::audit, py::arg("grid"),
@@ -1146,7 +1158,7 @@ averaging_scheme controls elastic averaging and defaults to VRH.
            py::call_guard<py::gil_scoped_release>());
   m.def("_evaluate_property_grid", &evaluate_property_grid, py::arg("grid"),
         py::arg("phases"), py::arg("properties"), py::arg("relaxed"),
-        py::arg("averaging_scheme") = types::AveragingType::VRH,
+        py::arg("averaging_scheme") = py::none(),
         py::call_guard<py::gil_scoped_release>());
   m.def("thermodynamic_property_names", &thermodynamic_property_names);
   m.def("assemblage_properties", &assemblage_properties, py::arg("assemblage"),
@@ -1157,14 +1169,16 @@ averaging_scheme controls elastic averaging and defaults to VRH.
       [](py::object previous,
          const std::vector<std::shared_ptr<Material>> &phases,
          const std::vector<std::string> &properties, const Eigen::VectorXd &x,
-         const Eigen::VectorXd &y, bool relaxed, bool store_solutions) {
+         const Eigen::VectorXd &y, bool relaxed, bool store_solutions,
+         types::AveragingType averaging_scheme) {
         auto saved = calculation_result(previous);
         py::gil_scoped_release release;
         return phase_diagram_grid(saved, phases, properties, x, y, relaxed,
-                                  store_solutions);
+                                  store_solutions, averaging_scheme);
       },
       py::arg("result"), py::arg("phases"), py::arg("properties"), py::arg("x"),
-      py::arg("y"), py::arg("relaxed"), py::arg("store_solutions") = false);
+      py::arg("y"), py::arg("relaxed"), py::arg("store_solutions") = false,
+      py::arg("averaging_scheme") = types::AveragingType::VRH);
   m.def(
       "phase_diagram_field_polygons",
       [](py::object object, double tolerance, bool close_domain) {

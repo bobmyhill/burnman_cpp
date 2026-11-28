@@ -170,7 +170,15 @@ def _curvature_audit(grids):
     return audit
 
 
-def _grid_to_disk(diagram, phases, resolution, directory, chunk_size, verbose):
+def _grid_to_disk(
+    diagram,
+    phases,
+    resolution,
+    directory,
+    chunk_size,
+    verbose,
+    averaging_scheme=_core.AveragingType.VRH,
+):
     """Stream bounded solution batches, repair backwards, then retain the audit."""
     directory.mkdir()
     x, y = [
@@ -186,6 +194,7 @@ def _grid_to_disk(diagram, phases, resolution, directory, chunk_size, verbose):
         shape=[len(y), len(x)],
         chunks_file="chunks.jsonl",
         complete=False,
+        averaging_scheme=averaging_scheme.name,
     )
     path = directory / "manifest.json"
     _write_json(path, manifest)
@@ -193,7 +202,13 @@ def _grid_to_disk(diagram, phases, resolution, directory, chunk_size, verbose):
     with (directory / "chunks.jsonl").open("w", encoding="utf-8") as journal:
         for index, (rows, cols, grid) in enumerate(
             phase_diagram_grid_chunks(
-                diagram, phases, ["temperature"], x=x, y=y, chunk_size=chunk_size
+                diagram,
+                phases,
+                ["temperature"],
+                x=x,
+                y=y,
+                chunk_size=chunk_size,
+                averaging_scheme=averaging_scheme,
             )
         ):
             filename = f"chunk_{index:06d}.json.gz"
@@ -408,6 +423,7 @@ def calculate_phase_diagram_grid(
     plot=False,
     plot_kwargs=None,
     plot_formats="png",
+    averaging_scheme=_core.AveragingType.VRH,
 ):
     """Create and refine a diagram, then save equilibria for a resolved result.
 
@@ -456,6 +472,8 @@ def calculate_phase_diagram_grid(
     after diagram refinement. Potential processing has a separate driver and
     output directory, so saved equilibria can be reused without a fresh diagram.
     PV/TS sections support equilibrium gridding, but have no natural potential.
+    ``averaging_scheme`` selects the grid's elastic average (VRH by default).
+    Saved batches retain it for later property replay and reverse retries.
 
     plot=True saves phase_diagram.<format> after refinement, including for
     unresolved diagrams or runs without gridding. plot_formats accepts a string
@@ -485,6 +503,8 @@ def calculate_phase_diagram_grid(
     plot_options = dict(plot_kwargs or {})
     if not isinstance(make_grid, (bool, np.bool_)):
         raise TypeError("make_grid must be a boolean.")
+    if not isinstance(averaging_scheme, _core.AveragingType):
+        raise TypeError("averaging_scheme must be an AveragingType.")
     seeds = _counts(seeds, "seeds")
     boundary_resolution = _counts(boundary_resolution, "boundary_resolution")
     grid_resolution = _counts(grid_resolution, "grid_resolution")
@@ -565,6 +585,7 @@ def calculate_phase_diagram_grid(
             native_diagram=native,
             boundary_resolution=list(boundary_resolution),
             grid_resolution=list(grid_resolution),
+            averaging_scheme=averaging_scheme.name,
             patch_regions=[region.tolist() for region in regions],
             patch_settings=patch_opts.to_dict() if regions else None,
         )
@@ -672,6 +693,7 @@ def calculate_phase_diagram_grid(
             directory / "grid_solutions",
             chunk_size,
             verbose,
+            averaging_scheme,
         )
         diagnostics.extend(grid_diagnostics)
         timings["grid"] = perf_counter() - started

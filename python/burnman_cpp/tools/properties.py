@@ -18,6 +18,7 @@ def phase_diagram_grid(
     y=None,
     relaxed=True,
     store_solutions=False,
+    averaging_scheme=_core.AveragingType.VRH,
 ):
     """Evaluate scalar Composite/Material properties over a completed diagram.
 
@@ -83,6 +84,9 @@ def phase_diagram_grid(
     Relaxed acoustic velocities use the relaxed adiabatic bulk modulus and
     the Composite's existing shear modulus; the paper specifies no shear
     relaxation law. Unrelaxed velocities retain Composite's seismic averaging.
+    ``averaging_scheme`` selects that elastic average (VRH by default),
+    independently of ``relaxed``. It is recorded on the returned grid and
+    preserved through face reopening, reverse retries and save/load.
 
     ``store_solutions=True`` retains every accepted equilibrium, including
     points where a requested property fails. Inspect ``equilibrium_success``
@@ -93,8 +97,17 @@ def phase_diagram_grid(
     data, names, x, y = _grid_arguments(
         result, properties, resolution, x, y, relaxed, store_solutions
     )
+    if not isinstance(averaging_scheme, _core.AveragingType):
+        raise TypeError("averaging_scheme must be an AveragingType.")
     return _core._phase_diagram_grid(
-        data, phases, names, x, y, bool(relaxed), bool(store_solutions)
+        data,
+        phases,
+        names,
+        x,
+        y,
+        bool(relaxed),
+        bool(store_solutions),
+        averaging_scheme,
     )
 
 
@@ -138,6 +151,7 @@ def phase_diagram_grid_chunks(
     relaxed=True,
     store_solutions=True,
     chunk_size=4096,
+    averaging_scheme=_core.AveragingType.VRH,
 ):
     """Yield ``(row_slice, column_slice, grid)`` with at most chunk_size points.
 
@@ -154,6 +168,7 @@ def phase_diagram_grid_chunks(
     This iterator supplies the forward pass. After saving its batches, use
     ``retry_property_grid_chunks`` for the reverse pass across batch boundaries.
     Candidate models and the source are unchanged.
+    ``averaging_scheme`` is saved in each batch; disk retries reuse that choice.
     """
     import operator
 
@@ -174,6 +189,8 @@ def phase_diagram_grid_chunks(
             raise ValueError(
                 "Grid coordinates must be finite, nonempty and increasing."
             )
+    if not isinstance(averaging_scheme, _core.AveragingType):
+        raise TypeError("averaging_scheme must be an AveragingType.")
     prepared = _core._PropertyGridder(data, phases, x, y)
     width = min(len(x), chunk_size)
     height = max(1, chunk_size // width)
@@ -182,7 +199,12 @@ def phase_diagram_grid_chunks(
         for i in range(0, len(x), width):
             cols = slice(i, min(i + width, len(x)))
             yield rows, cols, prepared.evaluate(
-                names, x[cols], y[rows], bool(relaxed), bool(store_solutions)
+                names,
+                x[cols],
+                y[rows],
+                bool(relaxed),
+                bool(store_solutions),
+                averaging_scheme,
             )
 
 
@@ -358,7 +380,7 @@ def load_property_grid(path, *, phases=None):
 
 
 def evaluate_property_grid(
-    grid, phases, properties, *, relaxed=None, averaging_scheme=_core.AveragingType.VRH
+    grid, phases, properties, *, relaxed=None, averaging_scheme=None
 ):
     """Evaluate properties at retained equilibria without repeating any solves.
 
@@ -376,7 +398,8 @@ def evaluate_property_grid(
     switches it. ``equilibrium_solves`` is zero for this evaluation. Source
     equilibrium diagnostics are retained; property diagnostics are recalculated.
     ``averaging_scheme`` accepts an ``AveragingType`` as in
-    ``Assemblage.set_averaging_scheme``; the default is VRH. It controls elastic
+    ``Assemblage.set_averaging_scheme``; None inherits the saved choice.
+    It controls elastic
     averaging, independently of thermodynamic relaxation or spatial smoothing.
     """
     from collections.abc import Mapping
@@ -389,6 +412,10 @@ def evaluate_property_grid(
         relaxed = grid.relaxed
     if not isinstance(relaxed, (bool, np.bool_)):
         raise TypeError("relaxed must be a boolean or None.")
+    if averaging_scheme is not None and not isinstance(
+        averaging_scheme, _core.AveragingType
+    ):
+        raise TypeError("averaging_scheme must be an AveragingType or None.")
     names = [properties] if isinstance(properties, str) else list(properties)
     return _core._evaluate_property_grid(
         grid, phases, names, bool(relaxed), averaging_scheme

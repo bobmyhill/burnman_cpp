@@ -226,7 +226,7 @@ def phase_diagram_property_grid(
     exclude_phases=(),
     diagram=None,
     relaxed=False,
-    averaging_scheme=_core.AveragingType.VRH,
+    averaging_scheme=None,
 ):
     """Evaluate scalar property arithmetic at the retained equilibrium states.
 
@@ -261,17 +261,21 @@ def phase_diagram_property_grid(
     Property/phase/response choices are retained in its quantity key for replay
     of pre-existing boundary states. Properties use the saved physical P,T;
     volume-fraction reference options do not affect property grids.
+    ``averaging_scheme=None`` inherits the retained grid's elastic average;
+    pass an AveragingType to override it. Boundary replay uses the same choice.
     """
     phases = list(phases)
-    if not isinstance(averaging_scheme, _core.AveragingType):
-        raise TypeError("averaging_scheme must be an AveragingType.")
+    if averaging_scheme is not None and not isinstance(
+        averaging_scheme, _core.AveragingType
+    ):
+        raise TypeError("averaging_scheme must be an AveragingType or None.")
     if isinstance(source, Mapping):
         source = _core.PhaseDiagramPropertyGrid.from_dict(dict(source))
     x, y, batches = _saved_property_grid_batches(source)
     shape = (len(y), len(x))
     values, fields = np.full(shape, np.nan), np.zeros(shape, int)
     equilibrium_success, covered = np.zeros(shape, bool), np.zeros(shape, bool)
-    context, evaluate = None, None
+    context, evaluate, scheme = None, None, None
     diagnostics, equilibrium_diagnostics = [], []
     _, options = _phase_selection(phases, include_phases, exclude_phases)
     if phase is not None:
@@ -280,20 +284,24 @@ def phase_diagram_property_grid(
         options["instance"] = instance
     if relaxed:
         options["relaxed"] = bool(relaxed)
-    if averaging_scheme != _core.AveragingType.VRH:
-        options["averaging_scheme"] = averaging_scheme.name
     for rows, cols, batch in batches:
         if not batch.has_solutions:
             raise ValueError(
                 "The input grid must retain equilibria (store_solutions=True)."
             )
         current = batch.context.to_dict()
+        choice = (
+            batch.averaging_scheme if averaging_scheme is None else averaging_scheme
+        )
         copies = current["settings"]["max_phase_instances"]
         if current["phase_names"][::copies] != [p.name for p in phases]:
             raise ValueError(
                 "Candidate models must match the saved grid's original order and names."
             )
         if context is None:
+            scheme = choice
+            if scheme != _core.AveragingType.VRH:
+                options["averaging_scheme"] = scheme.name
             evaluate, branch_context, _ = _property_evaluator(
                 phases,
                 property_name,
@@ -303,7 +311,7 @@ def phase_diagram_property_grid(
                 exclude_phases=options.get("exclude_phases", ()),
                 diagram=diagram,
                 relaxed=relaxed,
-                averaging_scheme=averaging_scheme.name,
+                averaging_scheme=scheme.name,
                 copies=copies,
             )
             if branch_context is not None:
@@ -313,6 +321,10 @@ def phase_diagram_property_grid(
                 options["instance"] = int(instance)
         elif current != context:
             raise ValueError("Grid chunks contain different diagram contexts.")
+        elif choice != scheme:
+            raise ValueError(
+                "Grid chunks contain different averaging schemes; select an explicit averaging_scheme."
+            )
         if not np.array_equal(batch.x, x[cols]) or not np.array_equal(batch.y, y[rows]):
             raise ValueError("Chunk coordinates disagree with the complete grid axes.")
         fields[rows, cols], equilibrium_success[rows, cols] = (
@@ -362,6 +374,7 @@ def phase_diagram_property_grid(
             x=x,
             y=y,
             relaxed=bool(relaxed),
+            averaging_scheme=scheme.name,
             resolved=bool(
                 not diagnostics and not np.any(~equilibrium_success & (fields > 0))
             ),

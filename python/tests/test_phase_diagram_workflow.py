@@ -51,6 +51,17 @@ def process(run, **kwargs):
     )
 
 
+def test_disk_workflow_retains_selected_average(tmp_path):
+    run = calculate(tmp_path, averaging_scheme=bm.AveragingType.Reuss)
+    manifest = json.loads(run.grid_manifest.read_text())
+    assert manifest["averaging_scheme"] == "Reuss"
+    for _, _, grid in bm.load_property_grid_chunks(run.grid_manifest):
+        assert grid.averaging_scheme == bm.AveragingType.Reuss
+        replay = bm.evaluate_property_grid(grid, run.phases, "p_wave_velocity")
+        assert replay.averaging_scheme == bm.AveragingType.Reuss
+        assert replay.equilibrium_solves == 0 and replay.success.all()
+
+
 @pytest.mark.parametrize(
     "diagram,symbol",
     [
