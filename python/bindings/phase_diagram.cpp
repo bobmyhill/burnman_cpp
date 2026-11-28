@@ -727,7 +727,9 @@ phase_diagrams::PropertyGrid saved_property_grid(const py::dict &data) {
   grid.relaxed = data["relaxed"].cast<bool>();
   if (data.contains("averaging_scheme")) {
     const auto members = py::cast(types::AveragingType::VRH)
-                             .attr("__class__").attr("__members__").cast<py::dict>();
+                             .attr("__class__")
+                             .attr("__members__")
+                             .cast<py::dict>();
     const auto name = data["averaging_scheme"].cast<std::string>();
     if (!members.contains(py::str(name)))
       throw py::value_error("Unknown averaging scheme: " + name);
