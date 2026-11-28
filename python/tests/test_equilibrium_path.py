@@ -71,6 +71,88 @@ def test_atomic_modes_account_for_different_formula_sizes_and_bulk_scale():
     np.testing.assert_allclose(path.atomic_amounts.sum(axis=1), 4.5, atol=1.0e-8)
 
 
+@pytest.mark.parametrize("scale", [0.3, 2.0])
+def test_mass_and_volume_modes_match_phase_totals_at_each_solved_state(scale):
+    phases = [bm.Mineral(oxide_params()), SLB_2024.qtz()]
+    amounts = scale * np.array([1.5, 0.5])
+    path = bm.calculate_equilibrium_path(
+        {"Mg": 1.5 * scale, "Si": 0.5 * scale, "O": 2.5 * scale},
+        phases,
+        {"P": 1.0e8, "T": 1000.0},
+        {"P": 3.0e9, "T": 1400.0},
+        n_points=3,
+    )
+    assert path.success.all(), path.diagnostics
+    assert all(not phase.has_state() for phase in phases)
+    mass = amounts * [phase.molar_mass for phase in phases]
+    np.testing.assert_allclose(path.mass_amounts, np.tile(mass, (3, 1)), rtol=1e-8)
+    np.testing.assert_allclose(
+        path.fractions("mass"), np.tile(mass / mass.sum(), (3, 1)), rtol=1e-8
+    )
+    expected_volume = []
+    for state in path.states:
+        volumes = []
+        for phase, amount in zip(phases, amounts):
+            reference = phase.copy()
+            reference.set_state(state.pressure, state.temperature)
+            volumes.append(amount * reference.molar_volume)
+        expected_volume.append(volumes)
+    expected_volume = np.array(expected_volume)
+    np.testing.assert_allclose(path.volume_amounts, expected_volume, rtol=1e-8)
+    np.testing.assert_allclose(
+        path.fractions("volume"),
+        expected_volume / expected_volume.sum(axis=1, keepdims=True),
+        rtol=1e-8,
+    )
+    np.testing.assert_allclose(
+        path.volume_amounts.sum(axis=1), path.coordinates("V"), rtol=1e-10
+    )
+    with pytest.raises(ValueError, match="basis must be"):
+        path.fractions("invalid")
+
+
+def test_mass_and_volume_modes_sum_coexisting_solution_compositions():
+    mg = bm.Mineral(oxide_params())
+    fe_parameters = oxide_params("Fe")
+    fe_parameters["V_0"] *= 1.4
+    fe = bm.Mineral(fe_parameters)
+    oxide = bm.Solution(
+        bm.SymmetricRegularSolution(
+            [(mg, "[Mg]O"), (fe, "[Fe]O")], energy_interaction=[[20000.0]]
+        ),
+        [0.4, 0.6],
+        name="oxide",
+    )
+    silica = SLB_2024.qtz()
+    path = bm.calculate_equilibrium_path(
+        {"Mg": 0.6, "Fe": 0.9, "Si": 0.5, "O": 2.5},
+        [oxide, silica],
+        {"P": 1.0e9, "T": 800.0},
+        {"P": 2.0e9, "T": 1000.0},
+        n_points=3,
+    )
+    assert path.success.all(), path.diagnostics
+    masses = np.array(
+        [0.6 * mg.molar_mass + 0.9 * fe.molar_mass, 0.5 * silica.molar_mass]
+    )
+    np.testing.assert_allclose(path.mass_amounts, np.tile(masses, (3, 1)), rtol=1e-8)
+    for row, state in enumerate(path.states):
+        copies = [phase for phase in state.phases if phase.candidate_index == 0]
+        assert len(copies) == 2
+        assert abs(copies[0].composition[0] - copies[1].composition[0]) > 0.1
+        for phase in (mg, fe, silica):
+            phase.set_state(state.pressure, state.temperature)
+        volumes = [
+            0.6 * mg.molar_volume + 0.9 * fe.molar_volume,
+            0.5 * silica.molar_volume,
+        ]
+        # This regular solution has zero excess volume, even in its solvus.
+        np.testing.assert_allclose(path.volume_amounts[row], volumes, rtol=1e-8)
+        np.testing.assert_allclose(
+            path.fractions("volume")[row], volumes / np.sum(volumes), rtol=1e-8
+        )
+
+
 def test_path_discovers_new_phases_and_follows_lowest_gibbs_energy():
     phases = [SLB_2024.qtz(), SLB_2024.coes(), SLB_2024.st()]
     path = bm.calculate_equilibrium_path(
@@ -147,6 +229,7 @@ def test_path_relaxed_expansivity_matches_equilibrium_volume_response():
     assert path.success.all(), path.diagnostics
     assert not path.property_diagnostics
     volume = path.coordinates("V")
+    np.testing.assert_allclose(path.volume_amounts.sum(axis=1), volume, rtol=1e-10)
     derivative = (volume[-1] - volume[0]) / 0.2 / volume[1]
     assert path.values["thermal_expansivity"][1] == pytest.approx(
         derivative, rel=1.0e-5
@@ -169,7 +252,10 @@ def test_sampled_path_rejects_invalid_coordinates(coordinates):
         )
 
 
-def test_failed_and_excluded_states_remain_missing_in_modes_and_plots(monkeypatch):
+@pytest.mark.parametrize("basis", ["atomic", "molar", "mass", "volume"])
+def test_failed_and_excluded_states_remain_missing_in_modes_and_plots(
+    monkeypatch, basis
+):
     from types import SimpleNamespace
     import burnman_cpp.tools.equilibrium_path as paths
 
@@ -184,8 +270,12 @@ def test_failed_and_excluded_states_remain_missing_in_modes_and_plots(monkeypatc
         )
 
     states = [state(), state(False), state(outside=True), state()]
+    mass = np.array([[0.04], [np.nan], [np.nan], [0.04]])
+    volume = np.array([[1e-5], [np.nan], [np.nan], [1e-5]])
     monkeypatch.setattr(
-        paths._core, "_equilibrium_path", lambda *args: (states, {}, [], 0)
+        paths._core,
+        "_equilibrium_path",
+        lambda *args: (states, {}, [], 0, mass, volume),
     )
     path = bm.calculate_equilibrium_path(
         {"Mg": 1.0, "O": 1.0},
@@ -195,11 +285,13 @@ def test_failed_and_excluded_states_remain_missing_in_modes_and_plots(monkeypatc
         n_points=4,
     )
     np.testing.assert_array_equal(path.success, [True, False, False, True])
-    assert np.isnan(path.fractions()[1:3]).all()
+    assert np.isnan(path.fractions(basis)[1:3]).all()
     assert len(path.diagnostics) == 2
     plt = pytest.importorskip("matplotlib.pyplot")
-    fig, ax = bm.plot_mode_box(path, x=np.arange(4))
+    fig, ax = bm.plot_mode_box(path, x=np.arange(4), basis=basis)
     assert np.isnan(ax.lines[0].get_ydata()[1:3]).all()
+    np.testing.assert_allclose(ax.lines[0].get_ydata()[[0, 3]], 1.0)
+    assert ax.get_ylabel() == f"{basis.capitalize()} fraction"
     plt.close(fig)
 
 

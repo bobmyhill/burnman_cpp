@@ -108,6 +108,9 @@ State stable_equilibrium_at(
 /// interpolated states. Candidate materials are cloned, as for a single seed.
 struct EquilibriumPath {
   std::vector<State> states;
+  // Rows follow states; columns follow candidates, summing coexisting copies.
+  // Totals are kg and m^3 on the supplied bulk scale; failed rows are NaN.
+  Eigen::MatrixXd mass_amounts, volume_amounts;
   std::map<std::string, Eigen::VectorXd> values;
   std::vector<std::string> property_diagnostics;
   int equilibrium_solves = 0;

@@ -737,6 +737,11 @@ equilibrium_path(const types::FormulaMap &bulk,
       .5 * (temperature_range[0] + temperature_range[1]);
   EquilibriumPath result;
   result.states.reserve(coordinates.size());
+  result.mass_amounts =
+      Eigen::MatrixXd::Constant(static_cast<Eigen::Index>(coordinates.size()),
+                                static_cast<Eigen::Index>(candidates.size()),
+                                std::numeric_limits<double>::quiet_NaN());
+  result.volume_amounts = result.mass_amounts;
   for (const auto &name : properties)
     result.values[name] =
         Eigen::VectorXd::Constant(static_cast<Eigen::Index>(coordinates.size()),
@@ -748,6 +753,16 @@ equilibrium_path(const types::FormulaMap &bulk,
     const auto index = static_cast<Eigen::Index>(result.states.size());
     result.states.push_back(next.state);
     if (next.state.success && !next.state.outside_model_domain) {
+      result.mass_amounts.row(index).setZero();
+      result.volume_amounts.row(index).setZero();
+      for (std::size_t k = 0; k < next.state.phases.size(); ++k) {
+        const auto &phase = next.state.phases[k];
+        const auto material = next.assemblage->get_phase(k);
+        result.mass_amounts(index, phase.candidate_index) +=
+            phase.amount * material->get_molar_mass();
+        result.volume_amounts(index, phase.candidate_index) +=
+            phase.amount * material->get_molar_volume();
+      }
       next.assemblage->set_averaging_scheme(averaging_scheme);
       for (const auto &name : properties)
         try {
