@@ -235,7 +235,8 @@ def phase_diagram_property_grid(
     default read Assemblage attributes. property_name accepts a name such as
     density (kg/m³), or an expression such as density/1000 or
     p_wave_velocity/shear_wave_velocity. Numbers, parentheses, unary signs and
-    +, -, *, / are supported; calls, indexing and attribute access are rejected.
+    ``+``, ``-``, ``*``, ``/`` are supported; calls, indexing and attribute access
+    are rejected.
     Each referenced public attribute must be scalar and numeric. phase selects
     one candidate or a secondary label; coexisting copies require instance= or
     a label plus diagram=.
