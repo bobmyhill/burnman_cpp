@@ -1307,7 +1307,8 @@ pass reaction, mass-balance, site-bound and candidate-affinity validation.
         }();
         return py::make_tuple(result.states, result.values,
                               result.property_diagnostics,
-                              result.equilibrium_solves);
+                              result.equilibrium_solves, result.mass_amounts,
+                              result.volume_amounts);
       },
       py::arg("composition"), py::arg("phases"), py::arg("coordinates"),
       py::arg("variables"), py::arg("settings"), py::arg("pressure_range"),

@@ -25,9 +25,10 @@ _COORDINATES = dict(P="pressure", T="temperature", S="entropy", V="volume")
 class EquilibriumPath:
     """Solved states and mineral amounts, with coexisting model copies summed.
 
-    Amount arrays have shape (points, candidate models). Failed or excluded
-    states have NaN rows. Original states retain each solution copy's amount,
-    endmember proportions, active basis and equilibrium diagnostics.
+    Amount arrays have shape (points, candidate models): formula-unit moles,
+    moles of atoms, kg and m³ for molar, atomic, mass and volume amounts.
+    Failed or excluded states have NaN rows. Original states retain each copy's
+    amount, endmember proportions, active basis and equilibrium diagnostics.
     Optional property arrays are in ``values``; their failures are recorded in
     ``property_diagnostics`` without discarding successful equilibria.
     """
@@ -39,6 +40,8 @@ class EquilibriumPath:
     values: dict = field(default_factory=dict)
     property_diagnostics: tuple = ()
     equilibrium_solves: int = 0
+    mass_amounts: np.ndarray | None = field(default=None, kw_only=True)
+    volume_amounts: np.ndarray | None = field(default=None, kw_only=True)
 
     @property
     def success(self):
@@ -65,16 +68,27 @@ class EquilibriumPath:
         )
 
     def fractions(self, basis="atomic"):
-        """Return atomic or molar fractions, summing to one at solved points.
+        """Return atomic, molar, mass or volume fractions at solved points.
 
         Atomic fractions weight formula-unit amounts by atoms per formula unit;
         they are independent of arbitrary endmember formula-unit conventions.
         They differ from the molar fractions of minerals with different formula
-        sizes. No interpolation or infilling is applied to missing states.
+        sizes. Mass fractions weight amounts by each equilibrated phase's
+        molar mass; volume fractions use its molar volume at the solved P,T.
+        Coexisting copies are summed before normalization. Fractions sum to
+        one at solved points. Missing states remain NaN without infilling.
         """
-        if basis not in ("atomic", "molar"):
-            raise ValueError("basis must be 'atomic' or 'molar'.")
-        amounts = self.atomic_amounts if basis == "atomic" else self.molar_amounts
+        amounts = dict(
+            atomic=self.atomic_amounts,
+            molar=self.molar_amounts,
+            mass=self.mass_amounts,
+            volume=self.volume_amounts,
+        )
+        if basis not in amounts:
+            raise ValueError("basis must be 'atomic', 'molar', 'mass' or 'volume'.")
+        amounts = amounts[basis]
+        if amounts is None:
+            raise ValueError(f"This path has no {basis} amounts.")
         return amounts / amounts.sum(axis=1, keepdims=True)
 
 
@@ -190,7 +204,7 @@ def sample_equilibrium_path(
         else composition
     )
     phases = list(phases)
-    states, values, diagnostics, solves = _core._equilibrium_path(
+    states, values, diagnostics, solves, mass, volume = _core._equilibrium_path(
         bulk,
         phases,
         points,
@@ -231,6 +245,8 @@ def sample_equilibrium_path(
         values,
         tuple(diagnostics),
         solves,
+        mass_amounts=mass,
+        volume_amounts=volume,
     )
 
 
@@ -253,6 +269,9 @@ def plot_mode_box(
     candidate model names from bottom to top and must include every present
     model. Coexisting copies of a model share one band. Use ``phase_aliases``
     for display names and ``colors`` to map model names to fill colours.
+    ``basis`` selects ``"atomic"`` (default), ``"molar"``, ``"mass"`` or
+    ``"volume"`` fractions. Volume uses each solved point's pressure,
+    temperature and phase compositions. Changing basis performs no new solves.
     Return (figure, axes); shaded bands and lines use only calculated samples.
     """
     import matplotlib.pyplot as plt
