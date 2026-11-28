@@ -90,15 +90,16 @@ def test_coarsened_trace_keeps_independently_sampled_curves(original_diagram):
 
 
 @pytest.mark.parametrize("right", [True, False])
-def test_equal_assemblages_select_the_geometric_side(right):
+@pytest.mark.parametrize("coordinate", ["temperature", "composition_coordinate"])
+def test_equal_assemblages_select_the_geometric_side(right, coordinate):
     from burnman_cpp.tools.phase_diagram_labels import _limiting_curve
 
     curves = [dict(assemblage=[0], points=[]), dict(assemblage=[0], points=[])]
     boundary = dict(
         limiting_curves=curves,
         points=[
-            dict(pressure=0.0, temperature=0.5),
-            dict(pressure=1.0, temperature=0.5),
+            dict(pressure=0.0, **{coordinate: 0.5}),
+            dict(pressure=1.0, **{coordinate: 0.5}),
         ],
     )
     polygon = SimpleNamespace(
@@ -107,7 +108,13 @@ def test_equal_assemblages_select_the_geometric_side(right):
     )
     assert (
         _limiting_curve(
-            polygon, boundary, ("pressure", "temperature"), ((0.0, 1.0), (0.0, 1.0))
+            polygon,
+            boundary,
+            (
+                "pressure",
+                "composition" if coordinate == "composition_coordinate" else coordinate,
+            ),
+            ((0.0, 1.0), (0.0, 1.0)),
         )
         is curves[0 if right else 1]
     )

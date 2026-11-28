@@ -235,12 +235,16 @@ def test_uniform_two_phase_field_can_use_frame_seeds_without_reaction_lines():
     assert field_labels(labelled) == [["hb_1", "hb_2"]]
 
 
-def test_native_non_pt_coordinates_are_used_for_continuity():
+@pytest.mark.parametrize(
+    "diagram_type,coordinate", [("PS", "entropy"), ("PX", "composition_coordinate")]
+)
+def test_native_non_pt_coordinates_are_used_for_continuity(diagram_type, coordinate):
     data = moving_solvus()
-    data.update(diagram_type="PS", entropy_range=[0.0, 1.0])
+    data.update(diagram_type=diagram_type)
+    data["entropy_range" if diagram_type == "PS" else "composition_range"] = [0.0, 1.0]
     states = saved_states(data)
     for state in states:
-        state["entropy"] = state["temperature"]
+        state[coordinate] = state["temperature"]
         state["temperature"] = 1000.0
     labelled = bm.label_phase_diagram_solutions(data)
     assert field_labels(labelled) == [["hb_1"], ["hb_1", "hb_2"], ["hb_2"]]

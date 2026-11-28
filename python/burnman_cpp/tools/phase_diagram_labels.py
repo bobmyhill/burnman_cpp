@@ -225,7 +225,8 @@ def _limiting_curve(polygon, boundary, axes, ranges):
     if len(matches) != 2:
         return None
     span = np.diff(ranges).ravel()
-    points = np.asarray([[p[a] for a in axes] for p in boundary["points"]])
+    names = ["composition_coordinate" if a == "composition" else a for a in axes]
+    points = np.asarray([[p[a] for a in names] for p in boundary["points"]])
     for first, last in zip(points[:-1], points[1:]):
         along = (last - first) / span
         if np.linalg.norm(along) == 0.0:
@@ -261,8 +262,9 @@ def _field_observations(
             if point["success"]
         ]
     half_size = np.diff(ranges).ravel() * 1.0e-12
+    names = ["composition_coordinate" if a == "composition" else a for a in axes]
     for key, state, boundary in states:
-        position = np.array([state[axis] for axis in axes], dtype=float)
+        position = np.array([state[axis] for axis in names], dtype=float)
         # Admit seed states on the calculation frame by probing just inside
         # it. Internal reaction boundaries still need their own limiting states.
         probe = np.clip(
