@@ -217,10 +217,10 @@ def phase_composition_grid(
     are unchanged. Original endmember coefficients handle reduced active faces.
 
     Symbols are the printed site names (fractional occupancies), elemental atom
-    counts per formula unit, and X_<endmember> coefficients. For garnet, use
+    counts per formula unit, and ``X_<endmember>`` coefficients. For garnet, use
     ``Mgx_A/(Mgx_A+Fex_A)`` to exclude ferric Fe, or ``Mg/(Mg+Fe)`` for total Fe.
-    Numbers, parentheses, unary signs and +, -, *, / are supported.
-    ``volume_fraction`` is n_phase*V_phase/V_total at the stored P,T;
+    Numbers, parentheses, unary signs and ``+``, ``-``, ``*``, ``/`` are supported.
+    ``volume_fraction`` is ``n_phase*V_phase/V_total`` at the stored P,T;
     ``standard_volume_fraction`` evaluates every phase volume at 1 bar,
     298.15 K, freezing saved amounts and compositions. Both use private model
     copies. Absent phases have volume fraction zero; unselected coexisting
