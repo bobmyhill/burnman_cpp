@@ -48,6 +48,7 @@ reconstruct_assemblage(const GridSolution &,
 struct PropertyGrid {
   DiagramType diagram_type = DiagramType::PT;
   bool relaxed = true, resolved = true;
+  types::AveragingType averaging_scheme = types::AveragingType::VRH;
   Eigen::VectorXd x, y;
   // Arrays have shape (len(y), len(x)); unavailable properties are NaN.
   std::map<std::string, Eigen::MatrixXd> values;
@@ -89,13 +90,15 @@ void bind_reconstruction_phases(PropertyGrid &,
 /// using successful neighbours to the right and in the following row.
 /// No boundary discovery is repeated. The
 /// source and candidates are unchanged; failed solves/properties have
-/// diagnostics.
+/// diagnostics. averaging_scheme selects elastic averaging independently of
+/// relaxation and is retained by saved grids and reverse retries.
 PropertyGrid
 phase_diagram_grid(const Result &,
                    const std::vector<std::shared_ptr<Material>> &candidates,
                    const std::vector<std::string> &properties,
                    const Eigen::VectorXd &x, const Eigen::VectorXd &y,
-                   bool relaxed = true, bool store_solutions = false);
+                   bool relaxed = true, bool store_solutions = false,
+                   types::AveragingType averaging_scheme = types::AveragingType::VRH);
 
 /// Prepare source geometry once for bounded batches of grid points.
 /// Supply the complete grid axes so boundary proximity is independent of batch
@@ -110,7 +113,8 @@ public:
                   Eigen::VectorXd x, Eigen::VectorXd y);
   PropertyGrid evaluate(const std::vector<std::string> &properties,
                         const Eigen::VectorXd &x, const Eigen::VectorXd &y,
-                        bool relaxed = true, bool store_solutions = false);
+                        bool relaxed = true, bool store_solutions = false,
+                        types::AveragingType averaging_scheme = types::AveragingType::VRH);
   /// Retry failed or thermodynamically inconsistent equilibria in descending
   /// row/column order. Consistent accepted states are preserved. Saved
   /// solutions prime the two warm-start rows;
@@ -145,10 +149,10 @@ private:
 
 /// Evaluate more properties from retained states, preserving the exact active
 /// faces and both solved/excluded masks. Performs zero equilibrium solves.
-/// averaging_scheme sets the elastic averaging used for acoustic velocities.
+/// averaging_scheme sets elastic averaging; omit it to retain the saved choice.
 PropertyGrid evaluate_property_grid(
     const PropertyGrid &,
     const std::vector<std::shared_ptr<Material>> &candidates,
     const std::vector<std::string> &properties, bool relaxed = true,
-    types::AveragingType averaging_scheme = types::AveragingType::VRH);
+    std::optional<types::AveragingType> averaging_scheme = std::nullopt);
 } // namespace burnman::phase_diagrams

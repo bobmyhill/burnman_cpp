@@ -657,12 +657,14 @@ assemblage_properties(const Assemblage &a,
 PropertyGrid PropertyGridder::evaluate(const std::vector<std::string> &names,
                                        const Eigen::VectorXd &x,
                                        const Eigen::VectorXd &y, bool relaxed,
-                                       bool store_solutions) {
+                                       bool store_solutions,
+                                       types::AveragingType averaging_scheme) {
   const auto &source = source_;
   validate_properties(names);
   PropertyGrid result;
   result.diagram_type = source.section.type;
   result.relaxed = relaxed;
+  result.averaging_scheme = averaging_scheme;
   result.x = x;
   result.y = y;
   result.context.pressure_range = source.pressure_range;
@@ -1095,6 +1097,9 @@ void PropertyGridder::calculate(PropertyGrid &result, bool reverse) {
             capture_solution(*accepted, engine, accepted_ids);
       result.equilibrium_success(j, i) = true;
       result.success(j, i) = true;
+      // Face reopening and thermodynamic recovery can replace the assemblage.
+      // Fresh solver assemblages have no elastic averaging scheme yet.
+      accepted->set_averaging_scheme(result.averaging_scheme);
       Properties properties(*accepted, result.relaxed);
       for (auto &[name, values] : result.values) {
         try {
@@ -1115,9 +1120,10 @@ phase_diagram_grid(const Result &source,
                    const std::vector<std::shared_ptr<Material>> &candidates,
                    const std::vector<std::string> &names,
                    const Eigen::VectorXd &x, const Eigen::VectorXd &y,
-                   bool relaxed, bool store_solutions) {
+                   bool relaxed, bool store_solutions,
+                   types::AveragingType averaging_scheme) {
   PropertyGridder gridder(source, candidates, x, y);
-  auto grid = gridder.evaluate(names, x, y, relaxed, true);
+  auto grid = gridder.evaluate(names, x, y, relaxed, true, averaging_scheme);
   gridder.retry(grid);
   if (!store_solutions) {
     grid.solutions.clear();
@@ -1161,7 +1167,7 @@ PropertyGrid
 evaluate_property_grid(const PropertyGrid &saved,
                        const std::vector<std::shared_ptr<Material>> &candidates,
                        const std::vector<std::string> &names, bool relaxed,
-                       types::AveragingType averaging_scheme) {
+                       std::optional<types::AveragingType> averaging_scheme) {
   validate_properties(names);
   if (saved.solutions.empty())
     throw std::invalid_argument(
@@ -1175,6 +1181,7 @@ evaluate_property_grid(const PropertyGrid &saved,
   PropertyGrid result = saved;
   bind_reconstruction_phases(result, candidates);
   result.relaxed = relaxed;
+  result.averaging_scheme = averaging_scheme.value_or(saved.averaging_scheme);
   result.equilibrium_solves = 0;
   result.diagnostics = saved.equilibrium_diagnostics;
   result.resolved = result.diagnostics.empty();
@@ -1200,7 +1207,7 @@ evaluate_property_grid(const PropertyGrid &saved,
       };
       try {
         auto a = restore_solution(*solution, engine);
-        a->set_averaging_scheme(averaging_scheme);
+        a->set_averaging_scheme(result.averaging_scheme);
         if (!engine.free_vectors.empty())
           engine.set_bulk(solution->state.composition_coordinate);
         if (engine.mass_error(*a, false) >
