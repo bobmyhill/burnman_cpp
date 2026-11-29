@@ -34,10 +34,14 @@ namespace utils {
 /**
  * @brief Coupled spherical self-consistent bulk and shear moduli.
  *
- * At a trial effective shear modulus, the bulk equation is solved explicitly.
- * The remaining shear equation is solved with Brent's method between the
- * smallest and largest occupied phase shear moduli. The zero-rigidity limit
- * is handled explicitly for mixtures containing fluids or voids.
+ * For isotropic phases, the spherical Eshelby tensor in Zaoui (2002),
+ * Eq. (19), gives the bulk shift 4G/3 and shear shift zeta used in the
+ * scalar reduction of Eq. (20).
+ *
+ * At each trial shear modulus G, the bulk equation gives K(G) explicitly.
+ * Substituting K(G) in the shear equation leaves a single root to find.
+ * Brent's method brackets it with the smallest and largest occupied phase
+ * shear moduli. The limit G -> 0 is handled for fluids and empty pores.
  *
  * @param phase_volumes Finite, nonnegative phase volumes, with positive total.
  * @param bulk_moduli Finite, nonnegative bulk moduli of occupied phases.
