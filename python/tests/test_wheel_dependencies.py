@@ -176,7 +176,8 @@ def test_bad_checksum_prevents_extraction(
         archive.write_bytes(b"Incorrect cached contents")
     with pytest.raises(RuntimeError, match="Checksum mismatch"):
         dependencies.source_tree("gmp", tmp_path, os.environ)
-    assert len(requests) == (0 if cached else 1)
+    # A bad download is retried from both GNU endpoints before giving up.
+    assert len(requests) == (0 if cached else 6)
     assert archive.exists() == cached
     assert not archive.with_name(archive.name + ".part").exists()
     assert not (tmp_path / "gmp").exists()
