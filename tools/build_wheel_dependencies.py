@@ -87,7 +87,9 @@ def download_archive(url, archive, checksum):
                 temporary.unlink(missing_ok=True)
         if attempt < 2:
             time.sleep(2**attempt)
-    raise RuntimeError(f"Could not download {url} after 3 attempts.") from last_error
+    raise RuntimeError(
+        f"Could not download {url} after 3 attempts. Last failure: {last_error}"
+    ) from last_error
 
 
 def source_tree(name, work, env):
