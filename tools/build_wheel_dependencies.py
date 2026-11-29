@@ -64,6 +64,10 @@ def download_archive(url, archive, checksum):
         urls.append(
             url.replace("https://ftp.gnu.org/gnu/", "https://ftpmirror.gnu.org/", 1)
         )
+    elif url == "https://zlib.net/fossils/zlib-1.3.2.tar.gz":
+        urls.append(
+            "https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz"
+        )
     temporary = archive.with_name(archive.name + ".part")
     for attempt in range(3):
         for candidate in urls:
@@ -76,7 +80,7 @@ def download_archive(url, archive, checksum):
                     raise RuntimeError(f"Checksum mismatch: {candidate}")
                 temporary.replace(archive)
                 return
-            except (OSError, HTTPException) as exc:
+            except (OSError, HTTPException, RuntimeError) as exc:
                 last_error = exc
                 print(f"Download failed: {exc}", flush=True)
             finally:
@@ -122,7 +126,7 @@ def build_dependencies(prefix, work, jobs):
     target = os.environ.get("MACOSX_DEPLOYMENT_TARGET", "11.0") if macos else ""
     compiler = ("clang", "clang++") if macos else ("gcc", "g++")
     manifest = dict(
-        build_revision=2,
+        build_revision=3,
         sources=SOURCES,
         arch=platform.machine(),
         target=target,

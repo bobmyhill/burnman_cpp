@@ -75,6 +75,33 @@ def test_gnu_dns_failure_uses_verified_mirror(
     assert not archive.with_name(archive.name + ".part").exists()
 
 
+def test_zlib_checksum_failure_uses_github_release(dependencies, monkeypatch, tmp_path):
+    data = b"Verified zlib source\n"
+    checksum = hashlib.sha256(data).hexdigest()
+    archive = tmp_path / "zlib-zlib-1.3.2.tar.gz"
+    requests = []
+
+    def urlopen(url, timeout):
+        assert timeout > 0
+        requests.append(url)
+        if len(requests) == 1:
+            return io.BytesIO(b"Incorrect zlib archive")
+        return io.BytesIO(data)
+
+    monkeypatch.setattr(dependencies.urllib.request, "urlopen", urlopen)
+    dependencies.download_archive(
+        "https://zlib.net/fossils/zlib-1.3.2.tar.gz",
+        archive,
+        checksum,
+    )
+    assert requests == [
+        "https://zlib.net/fossils/zlib-1.3.2.tar.gz",
+        "https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz",
+    ]
+    assert archive.read_bytes() == data
+    assert not archive.with_name(archive.name + ".part").exists()
+
+
 @pytest.mark.parametrize("failure", ["dns", "interrupted"])
 def test_download_retries_without_reusing_partial_data(
     dependencies, source_archive, monkeypatch, failure
