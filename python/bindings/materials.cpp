@@ -317,7 +317,16 @@ void bind_materials(py::module_ &m) {
             self.set_averaging_scheme(scheme);
             self.reset_cache();
           },
-          py::arg("scheme"))
+          py::arg("scheme"), R"doc(
+Select the scalar averaging scheme for effective moduli and seismic velocities.
+
+``AveragingType.SelfConsistent`` uses the scalar phase moduli and treats the
+grains as isotropic spheres embedded in the effective isotropic medium.
+Requesting these properties with a phase that lacks a scalar shear modulus
+raises ``NotImplementedError``.
+
+See :ref:`ref-spherical-self-consistent-derivation` for the scalar equations.
+)doc")
       .def(
           "get_phase",
           [](const Assemblage &self, py::ssize_t index) {

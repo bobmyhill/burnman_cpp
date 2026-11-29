@@ -20,11 +20,16 @@ namespace burnman::averaging {
  * @class SelfConsistent
  * @brief Spherical self-consistent elastic moduli for scalar phases.
  *
- * Each phase is represented by its bulk and shear moduli and by spherical
- * grains embedded in the effective isotropic medium. All phases are treated
- * equally. The coupled equations of Budiansky (1965),
- * https://doi.org/10.1016/0022-5096(65)90011-6, are solved together by
- * utils::self_consistent_fn().
+ * Each phase enters through its scalar bulk and shear moduli. The grains
+ * are spherical and isotropic, and the reference medium has the unknown
+ * effective stiffness of the aggregate. See utils::self_consistent_fn()
+ * for the scalar solver.
+ *
+ * Budiansky (1965), https://doi.org/10.1016/0022-5096(65)90011-6, gives
+ * an early treatment for isotropic constituents with nearly spherical grains.
+ * The scalar equations are the spherical, isotropic specialization of
+ * Zaoui (2002), Eqs. (18)–(20),
+ * https://doi.org/10.1061/(ASCE)0733-9399(2002)128:8(808).
  *
  * Nonnegative phase moduli are supported, including fluids and empty pores.
  * Zero-volume phases are ignored. Phase volumes need not sum to one.
