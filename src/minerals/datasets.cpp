@@ -39,6 +39,7 @@
 #include "burnman/core/relaxed_solution.hpp"
 #include "burnman/core/solution_model.hpp"
 #include "burnman/minerals/water.hpp"
+#include "slb_endmember_constraints.hpp"
 #include <limits>
 
 namespace burnman::minerals {
@@ -14870,6 +14871,8 @@ Mineral endmember_606() {
   m.params.q_0 = 0.60142;
   m.set_method(types::EOSType::Auto);
   m.set_name("Lime_Tschermak'");
+  m.set_property_modifier_params(
+      {eos::excesses::LinearParams{0.0, 11.5262926433, 0.0}});
   return m;
 }
 
@@ -15432,7 +15435,8 @@ Mineral endmember_627() {
   m.set_method(types::EOSType::Auto);
   m.set_name("Fe-NAL_Phase");
   m.set_property_modifier_params(
-      {eos::excesses::LandauSLB2022Params{5.0, 0.0, 26.7627}});
+      {eos::excesses::LandauSLB2022Params{5.0, 0.0, 26.7627},
+       eos::excesses::LinearParams{0.0, 22.4770459699, 0.0}});
   return m;
 }
 
@@ -16092,6 +16096,8 @@ Mineral endmember_652() {
   m.params.q_0 = 1.0;
   m.set_method(types::EOSType::Auto);
   m.set_name("Mg-NAL_Phase");
+  m.set_property_modifier_params(
+      {eos::excesses::LinearParams{0.0, 22.4770459699, 0.0}});
   return m;
 }
 
@@ -16169,6 +16175,8 @@ Mineral endmember_655() {
   m.params.q_0 = 0.10909;
   m.set_method(types::EOSType::Auto);
   m.set_name("Na-Majorite");
+  m.set_property_modifier_params(
+      {eos::excesses::LinearParams{0.0, 15.8768197746, 0.0}});
   return m;
 }
 
@@ -16223,6 +16231,8 @@ Mineral endmember_657() {
   m.params.q_0 = 1.0;
   m.set_method(types::EOSType::Auto);
   m.set_name("Na-NAL_Phase");
+  m.set_property_modifier_params(
+      {eos::excesses::LinearParams{0.0, 34.5788779299, 0.0}});
   return m;
 }
 
@@ -25757,6 +25767,8 @@ Mineral endmember_1111() {
   m.params.q_0 = 0.60142;
   m.set_method(types::EOSType::Auto);
   m.set_name("Lime_Tschermak'");
+  m.set_property_modifier_params(
+      {eos::excesses::LinearParams{0.0, 11.5262926433, 0.0}});
   return m;
 }
 
@@ -26176,7 +26188,8 @@ Mineral endmember_1127() {
   m.set_method(types::EOSType::Auto);
   m.set_name("Fe-NAL_Phase");
   m.set_property_modifier_params(
-      {eos::excesses::LandauSLB2022Params{5.0, 0.0, 26.7627}});
+      {eos::excesses::LandauSLB2022Params{5.0, 0.0, 26.7627},
+       eos::excesses::LinearParams{0.0, 22.4770459699, 0.0}});
   return m;
 }
 
@@ -26308,7 +26321,8 @@ Mineral endmember_1132() {
   m.set_method(types::EOSType::Auto);
   m.set_name("Hercynite");
   m.set_property_modifier_params(
-      {eos::excesses::LandauSLB2022Params{5.0, 0.0, 53.5254}});
+      {eos::excesses::LandauSLB2022Params{5.0, 0.0, 53.5254},
+       eos::excesses::LinearParams{0.0, 43.7631895264, 0.0}});
   return m;
 }
 
@@ -26804,6 +26818,8 @@ Mineral endmember_1151() {
   m.params.q_0 = 1.0;
   m.set_method(types::EOSType::Auto);
   m.set_name("Mg-NAL_Phase");
+  m.set_property_modifier_params(
+      {eos::excesses::LinearParams{0.0, 22.4770459699, 0.0}});
   return m;
 }
 
@@ -26881,6 +26897,8 @@ Mineral endmember_1154() {
   m.params.q_0 = 0.10916;
   m.set_method(types::EOSType::Auto);
   m.set_name("Na-Majorite");
+  m.set_property_modifier_params(
+      {eos::excesses::LinearParams{0.0, 15.8768197746, 0.0}});
   return m;
 }
 
@@ -26935,6 +26953,8 @@ Mineral endmember_1156() {
   m.params.q_0 = 1.0;
   m.set_method(types::EOSType::Auto);
   m.set_name("Na-NAL_Phase");
+  m.set_property_modifier_params(
+      {eos::excesses::LinearParams{0.0, 34.5788779299, 0.0}});
   return m;
 }
 
@@ -27064,6 +27084,8 @@ Mineral endmember_1161() {
   m.params.q_0 = 4.05077;
   m.set_method(types::EOSType::Auto);
   m.set_name("Spinel");
+  m.set_property_modifier_params(
+      {eos::excesses::LinearParams{0.0, 43.7631895264, 0.0}});
   return m;
 }
 
@@ -40756,4 +40778,253 @@ std::shared_ptr<Mineral> Fe_Dewaele() {
   return std::make_shared<Mineral>(endmember_1276());
 }
 } // namespace other
+
+namespace SLB_2022_nonnegative_endmembers {
+std::shared_ptr<Solution> c2c_pyroxene() {
+  return detail::with_nonnegative_endmembers(SLB_2022::c2c_pyroxene());
+}
+
+std::shared_ptr<Solution> calcium_ferrite_structured_phase() {
+  return detail::with_nonnegative_endmembers(
+      SLB_2022::calcium_ferrite_structured_phase());
+}
+
+std::shared_ptr<Solution> clinopyroxene() {
+  return detail::with_nonnegative_endmembers(SLB_2022::clinopyroxene());
+}
+
+std::shared_ptr<Solution> garnet() {
+  return detail::with_nonnegative_endmembers(SLB_2022::garnet());
+}
+
+std::shared_ptr<Solution> ilmenite() {
+  return detail::with_nonnegative_endmembers(SLB_2022::ilmenite());
+}
+
+std::shared_ptr<Solution> ferropericlase() {
+  return detail::with_nonnegative_endmembers(SLB_2022::ferropericlase());
+}
+
+std::shared_ptr<Solution> new_aluminous_phase() {
+  return detail::with_nonnegative_endmembers(SLB_2022::new_aluminous_phase());
+}
+
+std::shared_ptr<Solution> olivine() {
+  return detail::with_nonnegative_endmembers(SLB_2022::olivine());
+}
+
+std::shared_ptr<Solution> orthopyroxene() {
+  return detail::with_nonnegative_endmembers(SLB_2022::orthopyroxene());
+}
+
+std::shared_ptr<Solution> plagioclase() {
+  return detail::with_nonnegative_endmembers(SLB_2022::plagioclase());
+}
+
+std::shared_ptr<Solution> post_perovskite() {
+  return detail::with_nonnegative_endmembers(SLB_2022::post_perovskite());
+}
+
+std::shared_ptr<Solution> bridgmanite() {
+  return detail::with_nonnegative_endmembers(SLB_2022::bridgmanite());
+}
+
+std::shared_ptr<Solution> ringwoodite() {
+  return detail::with_nonnegative_endmembers(SLB_2022::ringwoodite());
+}
+
+std::shared_ptr<Solution> mg_fe_aluminous_spinel() {
+  return detail::with_nonnegative_endmembers(
+      SLB_2022::mg_fe_aluminous_spinel());
+}
+
+std::shared_ptr<Solution> wadsleyite() {
+  return detail::with_nonnegative_endmembers(SLB_2022::wadsleyite());
+}
+
+std::shared_ptr<Solution> c2c() {
+  return detail::with_nonnegative_endmembers(SLB_2022::c2c());
+}
+
+std::shared_ptr<Solution> cf() {
+  return detail::with_nonnegative_endmembers(SLB_2022::cf());
+}
+
+std::shared_ptr<Solution> cpx() {
+  return detail::with_nonnegative_endmembers(SLB_2022::cpx());
+}
+
+std::shared_ptr<Solution> gt() {
+  return detail::with_nonnegative_endmembers(SLB_2022::gt());
+}
+
+std::shared_ptr<Solution> il() {
+  return detail::with_nonnegative_endmembers(SLB_2022::il());
+}
+
+std::shared_ptr<Solution> mw() {
+  return detail::with_nonnegative_endmembers(SLB_2022::mw());
+}
+
+std::shared_ptr<Solution> nal() {
+  return detail::with_nonnegative_endmembers(SLB_2022::nal());
+}
+
+std::shared_ptr<Solution> ol() {
+  return detail::with_nonnegative_endmembers(SLB_2022::ol());
+}
+
+std::shared_ptr<Solution> opx() {
+  return detail::with_nonnegative_endmembers(SLB_2022::opx());
+}
+
+std::shared_ptr<Solution> plg() {
+  return detail::with_nonnegative_endmembers(SLB_2022::plg());
+}
+
+std::shared_ptr<Solution> ppv() {
+  return detail::with_nonnegative_endmembers(SLB_2022::ppv());
+}
+
+std::shared_ptr<Solution> pv() {
+  return detail::with_nonnegative_endmembers(SLB_2022::pv());
+}
+
+std::shared_ptr<Solution> ri() {
+  return detail::with_nonnegative_endmembers(SLB_2022::ri());
+}
+
+std::shared_ptr<Solution> wa() {
+  return detail::with_nonnegative_endmembers(SLB_2022::wa());
+}
+} // namespace SLB_2022_nonnegative_endmembers
+
+namespace SLB_2024_nonnegative_endmembers {
+std::shared_ptr<Solution> c2c_pyroxene() {
+  return detail::with_nonnegative_endmembers(SLB_2024::c2c_pyroxene());
+}
+
+std::shared_ptr<Solution> calcium_ferrite_structured_phase() {
+  return detail::with_nonnegative_endmembers(
+      SLB_2024::calcium_ferrite_structured_phase());
+}
+
+std::shared_ptr<Solution> clinopyroxene() {
+  return detail::with_nonnegative_endmembers(SLB_2024::clinopyroxene());
+}
+
+std::shared_ptr<Solution> garnet() {
+  return detail::with_nonnegative_endmembers(SLB_2024::garnet());
+}
+
+std::shared_ptr<Solution> ilmenite() {
+  return detail::with_nonnegative_endmembers(SLB_2024::ilmenite());
+}
+
+std::shared_ptr<Solution> ferropericlase() {
+  return detail::with_nonnegative_endmembers(SLB_2024::ferropericlase());
+}
+
+std::shared_ptr<Solution> ferropericlase_relaxed() {
+  return detail::with_nonnegative_endmembers(
+      SLB_2024::ferropericlase_relaxed());
+}
+
+std::shared_ptr<Solution> new_aluminous_phase() {
+  return detail::with_nonnegative_endmembers(SLB_2024::new_aluminous_phase());
+}
+
+std::shared_ptr<Solution> olivine() {
+  return detail::with_nonnegative_endmembers(SLB_2024::olivine());
+}
+
+std::shared_ptr<Solution> orthopyroxene() {
+  return detail::with_nonnegative_endmembers(SLB_2024::orthopyroxene());
+}
+
+std::shared_ptr<Solution> plagioclase() {
+  return detail::with_nonnegative_endmembers(SLB_2024::plagioclase());
+}
+
+std::shared_ptr<Solution> post_perovskite() {
+  return detail::with_nonnegative_endmembers(SLB_2024::post_perovskite());
+}
+
+std::shared_ptr<Solution> bridgmanite() {
+  return detail::with_nonnegative_endmembers(SLB_2024::bridgmanite());
+}
+
+std::shared_ptr<Solution> bridgmanite_relaxed() {
+  return detail::with_nonnegative_endmembers(SLB_2024::bridgmanite_relaxed());
+}
+
+std::shared_ptr<Solution> ringwoodite() {
+  return detail::with_nonnegative_endmembers(SLB_2024::ringwoodite());
+}
+
+std::shared_ptr<Solution> mg_fe_aluminous_spinel() {
+  return detail::with_nonnegative_endmembers(
+      SLB_2024::mg_fe_aluminous_spinel());
+}
+
+std::shared_ptr<Solution> wadsleyite() {
+  return detail::with_nonnegative_endmembers(SLB_2024::wadsleyite());
+}
+
+std::shared_ptr<Solution> c2c() {
+  return detail::with_nonnegative_endmembers(SLB_2024::c2c());
+}
+
+std::shared_ptr<Solution> cf() {
+  return detail::with_nonnegative_endmembers(SLB_2024::cf());
+}
+
+std::shared_ptr<Solution> cpx() {
+  return detail::with_nonnegative_endmembers(SLB_2024::cpx());
+}
+
+std::shared_ptr<Solution> gt() {
+  return detail::with_nonnegative_endmembers(SLB_2024::gt());
+}
+
+std::shared_ptr<Solution> il() {
+  return detail::with_nonnegative_endmembers(SLB_2024::il());
+}
+
+std::shared_ptr<Solution> mw() {
+  return detail::with_nonnegative_endmembers(SLB_2024::mw());
+}
+
+std::shared_ptr<Solution> nal() {
+  return detail::with_nonnegative_endmembers(SLB_2024::nal());
+}
+
+std::shared_ptr<Solution> ol() {
+  return detail::with_nonnegative_endmembers(SLB_2024::ol());
+}
+
+std::shared_ptr<Solution> opx() {
+  return detail::with_nonnegative_endmembers(SLB_2024::opx());
+}
+
+std::shared_ptr<Solution> plg() {
+  return detail::with_nonnegative_endmembers(SLB_2024::plg());
+}
+
+std::shared_ptr<Solution> ppv() {
+  return detail::with_nonnegative_endmembers(SLB_2024::ppv());
+}
+
+std::shared_ptr<Solution> pv() {
+  return detail::with_nonnegative_endmembers(SLB_2024::pv());
+}
+
+std::shared_ptr<Solution> ri() {
+  return detail::with_nonnegative_endmembers(SLB_2024::ri());
+}
+
+std::shared_ptr<Solution> wa() {
+  return detail::with_nonnegative_endmembers(SLB_2024::wa());
+}
+} // namespace SLB_2024_nonnegative_endmembers
 } // namespace burnman::minerals

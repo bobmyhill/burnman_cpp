@@ -14,6 +14,7 @@
 #include "burnman/minerals/model_sets.hpp"
 #include "burnman/minerals/datasets.hpp"
 #include "burnman/minerals/water.hpp"
+#include "slb_endmember_constraints.hpp"
 #include <stdexcept>
 
 namespace burnman::minerals::model_sets {
@@ -230,6 +231,17 @@ ModelSet slb2024() {
       {"Fe-bcc", "Alpha (bcc) metallic iron"},
       {"Fe-fcc", "Gamma (fcc) metallic iron"},
       {"Fe-hcp", "Epsilon (hcp) metallic iron"}};
+  return models;
+}
+
+ModelSet slb2024_nonnegative_endmembers() {
+  auto models = slb2024();
+  models.name += " (nonnegative endmembers)";
+  models.dataset = "SLB_2024_nonnegative_endmembers";
+  models.notes += " Endmember amounts are constrained to be nonnegative.";
+  for (const auto &phase : models.phases)
+    if (auto solution = std::dynamic_pointer_cast<Solution>(phase))
+      detail::with_nonnegative_endmembers(std::move(solution));
   return models;
 }
 

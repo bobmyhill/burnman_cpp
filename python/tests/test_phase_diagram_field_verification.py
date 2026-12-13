@@ -6,22 +6,58 @@ from copy import deepcopy
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 import burnman_cpp as bm
 from conftest import diagnostic
 from burnman_cpp.minerals import model_sets
 
 
-@pytest.fixture
-def source():
+@pytest.fixture(scope="module")
+def perimeter_data():
     return json.loads(
         (Path(__file__).parent / "data/taylor_subpascal_perimeters.json").read_text()
     )
 
 
+@pytest.fixture
+def source(perimeter_data):
+    return deepcopy(perimeter_data)
+
+
 @pytest.fixture(scope="module")
-def models():
-    return model_sets.slb2024().phases
+def models(perimeter_data):
+    modifiers = perimeter_data["endmember_property_modifiers"]
+    phases = model_sets.slb2024().phases
+    for index, phase in enumerate(phases):
+        if not isinstance(phase, bm.Solution) or not (
+            modifiers.keys() & set(phase.endmember_names)
+        ):
+            continue
+
+        model = phase.solution_model
+        members = model.endmembers
+        for mineral, _ in members:
+            if mineral.name in modifiers:
+                mineral.set_property_modifiers(modifiers[mineral.name])
+
+        alphas = model.alphas
+        scale = (alphas[:, None] + alphas[None, :]) / 2.0
+        interactions = [
+            [matrix[i, i + 1 :].tolist() for i in range(len(alphas) - 1)]
+            for matrix in (model.We * scale, model.Wv * scale, model.Ws * scale)
+        ]
+        if isinstance(model, bm.SymmetricRegularSolution):
+            solution = bm.SymmetricRegularSolution(members, *interactions)
+        else:
+            solution = bm.AsymmetricRegularSolution(members, alphas, *interactions)
+        phases[index] = bm.Solution(
+            solution,
+            np.full(len(alphas), 1.0 / len(alphas)),
+            name=phase.name,
+            endmember_constraints=phase.endmember_constraints,
+        )
+    return phases
 
 
 def unresolved_fields(data):
