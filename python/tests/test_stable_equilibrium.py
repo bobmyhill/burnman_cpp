@@ -50,6 +50,52 @@ def test_single_point_constraints_preserve_bulk_scale_and_discover_phases(pair, 
         assert getattr(state, names[axis]) == pytest.approx(target, rel=1.0e-7)
 
 
+@pytest.mark.parametrize("dataset", ["SLB_2022", "SLB_2022_nonnegative_endmembers"])
+def test_ferrous_basalt_remains_feasible_with_hematite(dataset):
+    basalt = bm.Composition(
+        dict(
+            Na2O=2.18944,
+            MgO=9.75741,
+            Al2O3=16.8361,
+            SiO2=50.3852,
+            CaO=12.6127,
+            FeO=8.21919,
+        ),
+        "mass",
+    )
+    basalt.renormalize("mass", "total", 0.1)
+    bulk = basalt.atomic_composition
+    phases, _ = bm.minerals.load_dataset(dataset, ["capv", "pv", "nal", "st", "hem"])
+    settings = bm.PhaseDiagramSettings()
+    pressure, temperature = 60.0e9, 1650.0
+
+    base = bm.stable_equilibrium(bulk, phases[:-1], pressure, temperature, settings)
+    expanded = bm.stable_equilibrium(bulk, phases, pressure, temperature, settings)
+    assert base.success, base.message
+    assert expanded.success, expanded.message
+    assert expanded.mass_balance_error <= settings.mass_balance_tolerance
+    assert expanded.gibbs == pytest.approx(base.gibbs, rel=1.0e-10)
+    assert expanded.volume == pytest.approx(base.volume, rel=1.0e-10)
+    assert expanded.entropy == pytest.approx(base.entropy, rel=1.0e-10)
+    assert {phase.candidate_index for phase in expanded.phases} == {
+        phase.candidate_index for phase in base.phases
+    }
+
+    oxygen_deficit = dict(bulk, O=bulk["O"] - 1.0e-6)
+    rejected = bm.stable_equilibrium(
+        oxygen_deficit, phases, pressure, temperature, settings
+    )
+    assert not rejected.success
+    assert "Bulk composition cannot be represented" in rejected.message
+
+    oxygen_excess = dict(bulk, O=bulk["O"] + 1.0e-6)
+    oxidized = bm.stable_equilibrium(
+        oxygen_excess, phases, pressure, temperature, settings
+    )
+    assert oxidized.success, oxidized.message
+    assert any(phase.candidate_index == len(phases) - 1 for phase in oxidized.phases)
+
+
 @pytest.mark.parametrize(
     "fixed",
     [

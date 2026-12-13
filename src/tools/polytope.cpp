@@ -46,6 +46,7 @@ CddRuntime &runtime() {
 using MatrixHandle = std::unique_ptr<dd_MatrixType, decltype(&dd_FreeMatrix)>;
 using PolyhedronHandle =
     std::unique_ptr<dd_PolyhedraType, decltype(&dd_FreePolyhedra)>;
+using LPHandle = std::unique_ptr<dd_LPType, decltype(&dd_FreeLPData)>;
 
 // Continued fractions recover e.g. 1/3 and decimal chemical proportions.
 // Exact binary conversion alone can make redundant mass balances inconsistent.
@@ -97,6 +98,82 @@ Eigen::MatrixXd rows_to_matrix(const std::vector<Eigen::VectorXd> &rows,
   for (std::size_t i = 0; i < rows.size(); ++i)
     result.row(static_cast<Eigen::Index>(i)) = rows[i];
   return result;
+}
+
+MatrixHandle make_lp_matrix(Eigen::Index rows, Eigen::Index cols) {
+  MatrixHandle input(dd_CreateMatrix(rows, cols), dd_FreeMatrix);
+  if (!input)
+    throw std::bad_alloc();
+  input->representation = dd_Inequality;
+  input->numbtype = dd_Rational;
+  input->objective = dd_LPmax;
+  return input;
+}
+
+[[noreturn]] void throw_lp_failure(dd_LPStatusType status) {
+  throw std::runtime_error("Bulk composition is infeasible, or Gibbs LP is "
+                           "unbounded (cddlib status " +
+                           std::to_string(status) + ").");
+}
+
+LPHandle solve_lp(dd_MatrixPtr input) {
+  dd_ErrorType error = dd_NoError;
+  LPHandle lp(dd_Matrix2LP(input, &error), dd_FreeLPData);
+  if (!lp || error != dd_NoError)
+    throw std::runtime_error("cddlib Gibbs LP construction failed.");
+  dd_LPSolve(lp.get(), dd_DualSimplex, &error);
+  if (error != dd_NoError)
+    throw_lp_failure(lp->LPS);
+  return lp;
+}
+
+bool infeasible_bulk(const dd_LPType &lp) {
+  return lp.LPS == dd_DualInconsistent || lp.LPS == dd_StrucDualInconsistent;
+}
+
+Eigen::VectorXd recover_bulk(dd_MatrixPtr input, double tolerance) {
+  const auto rows = input->rowsize;
+  const auto components = input->colsize - 1;
+  auto balance = make_lp_matrix(rows + 2 * components, input->colsize);
+  for (long j = 1; j <= components; ++j) {
+    for (long i = 0; i < rows; ++i)
+      mpq_set(balance->matrix[i][j], input->matrix[i][j]);
+    mpq_set(balance->rowvec[j], input->rowvec[j]);
+    // Unit bounds on the dual potentials give positive and negative primal
+    // balance slack with unit cost. The objective is the L1 bulk mismatch.
+    const auto upper = rows + j - 1, lower = upper + components;
+    mpq_set_si(balance->matrix[upper][0], 1, 1);
+    mpq_set_si(balance->matrix[lower][0], 1, 1);
+    // Keep elements with zero inventory fixed.
+    if (mpq_sgn(input->rowvec[j]) == 0)
+      continue;
+    mpq_set_si(balance->matrix[upper][j], -1, 1);
+    mpq_set_si(balance->matrix[lower][j], 1, 1);
+  }
+  auto fit = solve_lp(balance.get());
+  if (infeasible_bulk(*fit))
+    return {};
+  if (fit->LPS != dd_Optimal)
+    throw_lp_failure(fit->LPS);
+  if (mpq_sgn(fit->optvalue) <= 0 || dd_get_d(fit->optvalue) > tolerance)
+    return {};
+
+  // Remove the slack from the right-hand side in exact arithmetic. Converting
+  // the projected bulk back to double can move it outside the same face again.
+  Eigen::VectorXd normal(components);
+  for (long j = 1; j <= components; ++j) {
+    normal[j - 1] = dd_get_d(fit->sol[j]);
+    const auto slack = fit->nbindex[j + 1] - rows;
+    if (slack <= 0 || slack > 2 * components)
+      continue;
+    if (slack > components)
+      mpq_add(input->rowvec[slack - components],
+              input->rowvec[slack - components], fit->dsol[j]);
+    else
+      mpq_sub(input->rowvec[slack], input->rowvec[slack], fit->dsol[j]);
+  }
+  normal /= normal.lpNorm<Eigen::Infinity>();
+  return normal;
 }
 } // namespace
 
@@ -286,32 +363,28 @@ GibbsLPResult gibbs_linear_program(const Eigen::MatrixXd &a,
         "Gibbs LP requires matching finite stoichiometry, energies and bulk.");
   auto &cdd = runtime();
   std::lock_guard<std::mutex> lock(cdd.mutex);
-  MatrixHandle input(dd_CreateMatrix(a.rows(), a.cols() + 1), dd_FreeMatrix);
-  input->representation = dd_Inequality;
-  input->numbtype = dd_Rational;
-  input->objective = dd_LPmax;
+  auto input = make_lp_matrix(a.rows(), a.cols() + 1);
+  constexpr double rational_tolerance = 1.e-12;
   for (Eigen::Index i = 0; i < a.rows(); ++i) {
     set_rational(input->matrix[i][0], g[i], 0.);
     for (Eigen::Index j = 0; j < a.cols(); ++j)
-      set_rational(input->matrix[i][j + 1], -a(i, j), 1.e-12);
+      set_rational(input->matrix[i][j + 1], -a(i, j), rational_tolerance);
   }
   for (Eigen::Index j = 0; j < b.size(); ++j)
-    set_rational(input->rowvec[j + 1], b[j], 1.e-12);
-  dd_ErrorType error = dd_NoError;
-  std::unique_ptr<dd_LPType, decltype(&dd_FreeLPData)> lp(
-      dd_Matrix2LP(input.get(), &error), dd_FreeLPData);
-  if (!lp || error != dd_NoError)
-    throw std::runtime_error("cddlib Gibbs LP construction failed.");
-  dd_LPSolve(lp.get(), dd_DualSimplex, &error);
-  if (error == dd_NoError &&
-      (lp->LPS == dd_DualInconsistent || lp->LPS == dd_StrucDualInconsistent))
+    set_rational(input->rowvec[j + 1], b[j], rational_tolerance);
+  auto lp = solve_lp(input.get());
+  GibbsLPResult result;
+  if (infeasible_bulk(*lp)) {
+    result.bulk_face_normal =
+        recover_bulk(input.get(), rational_tolerance * (1. + b.lpNorm<1>()));
+    if (result.bulk_face_normal.size())
+      lp = solve_lp(input.get());
+  }
+  if (infeasible_bulk(*lp))
     throw InfeasibleBulk("Bulk composition cannot be represented by the "
                          "available phase compositions.");
-  if (error != dd_NoError || lp->LPS != dd_Optimal)
-    throw std::runtime_error("Bulk composition is infeasible, or Gibbs LP is "
-                             "unbounded (cddlib status " +
-                             std::to_string(lp->LPS) + ").");
-  GibbsLPResult result;
+  if (lp->LPS != dd_Optimal)
+    throw_lp_failure(lp->LPS);
   result.gibbs = dd_get_d(lp->optvalue);
   result.chemical_potentials.resize(a.cols());
   result.amounts = Eigen::VectorXd::Zero(a.rows());

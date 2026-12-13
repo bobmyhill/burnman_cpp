@@ -94,6 +94,8 @@ std::shared_ptr<Assemblage> simplify_composite_with_composition(
 struct GibbsLPResult {
   Eigen::VectorXd chemical_potentials, amounts;
   double gibbs;
+  /// Supporting normal when a roundoff-sized bulk mismatch is projected.
+  Eigen::VectorXd bulk_face_normal;
 };
 GibbsLPResult gibbs_linear_program(const Eigen::MatrixXd &stoichiometry,
                                    const Eigen::VectorXd &gibbs,
