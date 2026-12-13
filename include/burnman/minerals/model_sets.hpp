@@ -43,6 +43,8 @@ ModelSet igneous(const std::string &calibration = "G25");
 /// The 27 active HeFESTo SLB2024 solids: 15 ordinary solution models and
 /// 12 pure phases. Includes metallic iron; excludes the unused lppv endmember.
 ModelSet slb2024();
+/// The SLB2024 mantle solids with nonnegative endmember amounts.
+ModelSet slb2024_nonnegative_endmembers();
 /// HHPH2013 dry NCFMAS models, without melt or fluid.
 ModelSet hhph2013();
 } // namespace burnman::minerals::model_sets

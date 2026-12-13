@@ -2009,5 +2009,762 @@ void bind_minerals(py::module_ &m) {
   other.def("liquid_iron", &minerals::other::liquid_iron,
             "AA1994 liquid Fe with the Figure 5 heat capacity and unfitted "
             "S_0=100 J/(mol K).");
+  auto SLB_2022_nonnegative_endmembers = catalog.def_submodule(
+      "SLB_2022_nonnegative_endmembers",
+      "SLB models with nonnegative endmember amounts in equilibrium.");
+  SLB_2022_nonnegative_endmembers.def(
+      "ab", &minerals::SLB_2022_nonnegative_endmembers::ab);
+  SLB_2022_nonnegative_endmembers.def(
+      "al", &minerals::SLB_2022_nonnegative_endmembers::al);
+  SLB_2022_nonnegative_endmembers.def(
+      "alpv", &minerals::SLB_2022_nonnegative_endmembers::alpv);
+  SLB_2022_nonnegative_endmembers.def(
+      "an", &minerals::SLB_2022_nonnegative_endmembers::an);
+  SLB_2022_nonnegative_endmembers.def(
+      "anao", &minerals::SLB_2022_nonnegative_endmembers::anao);
+  SLB_2022_nonnegative_endmembers.def(
+      "apbo", &minerals::SLB_2022_nonnegative_endmembers::apbo);
+  SLB_2022_nonnegative_endmembers.def(
+      "appv", &minerals::SLB_2022_nonnegative_endmembers::appv);
+  SLB_2022_nonnegative_endmembers.def(
+      "capv", &minerals::SLB_2022_nonnegative_endmembers::capv);
+  SLB_2022_nonnegative_endmembers.def(
+      "cats", &minerals::SLB_2022_nonnegative_endmembers::cats);
+  SLB_2022_nonnegative_endmembers.def(
+      "cen", &minerals::SLB_2022_nonnegative_endmembers::cen);
+  SLB_2022_nonnegative_endmembers.def(
+      "co", &minerals::SLB_2022_nonnegative_endmembers::co);
+  SLB_2022_nonnegative_endmembers.def(
+      "coes", &minerals::SLB_2022_nonnegative_endmembers::coes);
+  SLB_2022_nonnegative_endmembers.def(
+      "crst", &minerals::SLB_2022_nonnegative_endmembers::crst);
+  SLB_2022_nonnegative_endmembers.def(
+      "di", &minerals::SLB_2022_nonnegative_endmembers::di);
+  SLB_2022_nonnegative_endmembers.def(
+      "en", &minerals::SLB_2022_nonnegative_endmembers::en);
+  SLB_2022_nonnegative_endmembers.def(
+      "fa", &minerals::SLB_2022_nonnegative_endmembers::fa);
+  SLB_2022_nonnegative_endmembers.def(
+      "fapv", &minerals::SLB_2022_nonnegative_endmembers::fapv);
+  SLB_2022_nonnegative_endmembers.def(
+      "fec2", &minerals::SLB_2022_nonnegative_endmembers::fec2);
+  SLB_2022_nonnegative_endmembers.def(
+      "fecf", &minerals::SLB_2022_nonnegative_endmembers::fecf);
+  SLB_2022_nonnegative_endmembers.def(
+      "feil", &minerals::SLB_2022_nonnegative_endmembers::feil);
+  SLB_2022_nonnegative_endmembers.def(
+      "fepv", &minerals::SLB_2022_nonnegative_endmembers::fepv);
+  SLB_2022_nonnegative_endmembers.def(
+      "feri", &minerals::SLB_2022_nonnegative_endmembers::feri);
+  SLB_2022_nonnegative_endmembers.def(
+      "fewa", &minerals::SLB_2022_nonnegative_endmembers::fewa);
+  SLB_2022_nonnegative_endmembers.def(
+      "flpv", &minerals::SLB_2022_nonnegative_endmembers::flpv);
+  SLB_2022_nonnegative_endmembers.def(
+      "fnal", &minerals::SLB_2022_nonnegative_endmembers::fnal);
+  SLB_2022_nonnegative_endmembers.def(
+      "fo", &minerals::SLB_2022_nonnegative_endmembers::fo);
+  SLB_2022_nonnegative_endmembers.def(
+      "fppv", &minerals::SLB_2022_nonnegative_endmembers::fppv);
+  SLB_2022_nonnegative_endmembers.def(
+      "fs", &minerals::SLB_2022_nonnegative_endmembers::fs);
+  SLB_2022_nonnegative_endmembers.def(
+      "gr", &minerals::SLB_2022_nonnegative_endmembers::gr);
+  SLB_2022_nonnegative_endmembers.def(
+      "hc", &minerals::SLB_2022_nonnegative_endmembers::hc);
+  SLB_2022_nonnegative_endmembers.def(
+      "he", &minerals::SLB_2022_nonnegative_endmembers::he);
+  SLB_2022_nonnegative_endmembers.def(
+      "hem", &minerals::SLB_2022_nonnegative_endmembers::hem);
+  SLB_2022_nonnegative_endmembers.def(
+      "hepv", &minerals::SLB_2022_nonnegative_endmembers::hepv);
+  SLB_2022_nonnegative_endmembers.def(
+      "hlpv", &minerals::SLB_2022_nonnegative_endmembers::hlpv);
+  SLB_2022_nonnegative_endmembers.def(
+      "hmag", &minerals::SLB_2022_nonnegative_endmembers::hmag);
+  SLB_2022_nonnegative_endmembers.def(
+      "hppv", &minerals::SLB_2022_nonnegative_endmembers::hppv);
+  SLB_2022_nonnegative_endmembers.def(
+      "jd", &minerals::SLB_2022_nonnegative_endmembers::jd);
+  SLB_2022_nonnegative_endmembers.def(
+      "ky", &minerals::SLB_2022_nonnegative_endmembers::ky);
+  SLB_2022_nonnegative_endmembers.def(
+      "lppv", &minerals::SLB_2022_nonnegative_endmembers::lppv);
+  SLB_2022_nonnegative_endmembers.def(
+      "mag", &minerals::SLB_2022_nonnegative_endmembers::mag);
+  SLB_2022_nonnegative_endmembers.def(
+      "mgc2", &minerals::SLB_2022_nonnegative_endmembers::mgc2);
+  SLB_2022_nonnegative_endmembers.def(
+      "mgcf", &minerals::SLB_2022_nonnegative_endmembers::mgcf);
+  SLB_2022_nonnegative_endmembers.def(
+      "mgil", &minerals::SLB_2022_nonnegative_endmembers::mgil);
+  SLB_2022_nonnegative_endmembers.def(
+      "mgmj", &minerals::SLB_2022_nonnegative_endmembers::mgmj);
+  SLB_2022_nonnegative_endmembers.def(
+      "mgpv", &minerals::SLB_2022_nonnegative_endmembers::mgpv);
+  SLB_2022_nonnegative_endmembers.def(
+      "mgri", &minerals::SLB_2022_nonnegative_endmembers::mgri);
+  SLB_2022_nonnegative_endmembers.def(
+      "mgts", &minerals::SLB_2022_nonnegative_endmembers::mgts);
+  SLB_2022_nonnegative_endmembers.def(
+      "mgwa", &minerals::SLB_2022_nonnegative_endmembers::mgwa);
+  SLB_2022_nonnegative_endmembers.def(
+      "mnal", &minerals::SLB_2022_nonnegative_endmembers::mnal);
+  SLB_2022_nonnegative_endmembers.def(
+      "mppv", &minerals::SLB_2022_nonnegative_endmembers::mppv);
+  SLB_2022_nonnegative_endmembers.def(
+      "nacf", &minerals::SLB_2022_nonnegative_endmembers::nacf);
+  SLB_2022_nonnegative_endmembers.def(
+      "namj", &minerals::SLB_2022_nonnegative_endmembers::namj);
+  SLB_2022_nonnegative_endmembers.def(
+      "neph", &minerals::SLB_2022_nonnegative_endmembers::neph);
+  SLB_2022_nonnegative_endmembers.def(
+      "nnal", &minerals::SLB_2022_nonnegative_endmembers::nnal);
+  SLB_2022_nonnegative_endmembers.def(
+      "odi", &minerals::SLB_2022_nonnegative_endmembers::odi);
+  SLB_2022_nonnegative_endmembers.def(
+      "pe", &minerals::SLB_2022_nonnegative_endmembers::pe);
+  SLB_2022_nonnegative_endmembers.def(
+      "py", &minerals::SLB_2022_nonnegative_endmembers::py);
+  SLB_2022_nonnegative_endmembers.def(
+      "qtz", &minerals::SLB_2022_nonnegative_endmembers::qtz);
+  SLB_2022_nonnegative_endmembers.def(
+      "sp", &minerals::SLB_2022_nonnegative_endmembers::sp);
+  SLB_2022_nonnegative_endmembers.def(
+      "st", &minerals::SLB_2022_nonnegative_endmembers::st);
+  SLB_2022_nonnegative_endmembers.def(
+      "wu", &minerals::SLB_2022_nonnegative_endmembers::wu);
+  SLB_2022_nonnegative_endmembers.def(
+      "wuls", &minerals::SLB_2022_nonnegative_endmembers::wuls);
+  SLB_2022_nonnegative_endmembers.def(
+      "c2c_pyroxene", &minerals::SLB_2022_nonnegative_endmembers::c2c_pyroxene);
+  SLB_2022_nonnegative_endmembers.def(
+      "calcium_ferrite_structured_phase",
+      &minerals::SLB_2022_nonnegative_endmembers::
+          calcium_ferrite_structured_phase);
+  SLB_2022_nonnegative_endmembers.def(
+      "clinopyroxene",
+      &minerals::SLB_2022_nonnegative_endmembers::clinopyroxene);
+  SLB_2022_nonnegative_endmembers.def(
+      "garnet", &minerals::SLB_2022_nonnegative_endmembers::garnet);
+  SLB_2022_nonnegative_endmembers.def(
+      "ilmenite", &minerals::SLB_2022_nonnegative_endmembers::ilmenite);
+  SLB_2022_nonnegative_endmembers.def(
+      "ferropericlase",
+      &minerals::SLB_2022_nonnegative_endmembers::ferropericlase);
+  SLB_2022_nonnegative_endmembers.def(
+      "new_aluminous_phase",
+      &minerals::SLB_2022_nonnegative_endmembers::new_aluminous_phase);
+  SLB_2022_nonnegative_endmembers.def(
+      "olivine", &minerals::SLB_2022_nonnegative_endmembers::olivine);
+  SLB_2022_nonnegative_endmembers.def(
+      "orthopyroxene",
+      &minerals::SLB_2022_nonnegative_endmembers::orthopyroxene);
+  SLB_2022_nonnegative_endmembers.def(
+      "plagioclase", &minerals::SLB_2022_nonnegative_endmembers::plagioclase);
+  SLB_2022_nonnegative_endmembers.def(
+      "post_perovskite",
+      &minerals::SLB_2022_nonnegative_endmembers::post_perovskite);
+  SLB_2022_nonnegative_endmembers.def(
+      "bridgmanite", &minerals::SLB_2022_nonnegative_endmembers::bridgmanite);
+  SLB_2022_nonnegative_endmembers.def(
+      "ringwoodite", &minerals::SLB_2022_nonnegative_endmembers::ringwoodite);
+  SLB_2022_nonnegative_endmembers.def(
+      "mg_fe_aluminous_spinel",
+      &minerals::SLB_2022_nonnegative_endmembers::mg_fe_aluminous_spinel);
+  SLB_2022_nonnegative_endmembers.def(
+      "wadsleyite", &minerals::SLB_2022_nonnegative_endmembers::wadsleyite);
+  SLB_2022_nonnegative_endmembers.def(
+      "albite", &minerals::SLB_2022_nonnegative_endmembers::albite);
+  SLB_2022_nonnegative_endmembers.def(
+      "almandine", &minerals::SLB_2022_nonnegative_endmembers::almandine);
+  SLB_2022_nonnegative_endmembers.def(
+      "al_perovskite",
+      &minerals::SLB_2022_nonnegative_endmembers::al_perovskite);
+  SLB_2022_nonnegative_endmembers.def(
+      "anorthite", &minerals::SLB_2022_nonnegative_endmembers::anorthite);
+  SLB_2022_nonnegative_endmembers.def(
+      "alpha_nao2_phase",
+      &minerals::SLB_2022_nonnegative_endmembers::alpha_nao2_phase);
+  SLB_2022_nonnegative_endmembers.def(
+      "alpha_pbo_2_sio_2",
+      &minerals::SLB_2022_nonnegative_endmembers::alpha_pbo_2_sio_2);
+  SLB_2022_nonnegative_endmembers.def(
+      "al_post_perovskite",
+      &minerals::SLB_2022_nonnegative_endmembers::al_post_perovskite);
+  SLB_2022_nonnegative_endmembers.def(
+      "ca_perovskite",
+      &minerals::SLB_2022_nonnegative_endmembers::ca_perovskite);
+  SLB_2022_nonnegative_endmembers.def(
+      "lime_tschermak",
+      &minerals::SLB_2022_nonnegative_endmembers::lime_tschermak);
+  SLB_2022_nonnegative_endmembers.def(
+      "clinoenstatite",
+      &minerals::SLB_2022_nonnegative_endmembers::clinoenstatite);
+  SLB_2022_nonnegative_endmembers.def(
+      "corundum", &minerals::SLB_2022_nonnegative_endmembers::corundum);
+  SLB_2022_nonnegative_endmembers.def(
+      "coesite", &minerals::SLB_2022_nonnegative_endmembers::coesite);
+  SLB_2022_nonnegative_endmembers.def(
+      "cristobalite", &minerals::SLB_2022_nonnegative_endmembers::cristobalite);
+  SLB_2022_nonnegative_endmembers.def(
+      "diopside", &minerals::SLB_2022_nonnegative_endmembers::diopside);
+  SLB_2022_nonnegative_endmembers.def(
+      "enstatite", &minerals::SLB_2022_nonnegative_endmembers::enstatite);
+  SLB_2022_nonnegative_endmembers.def(
+      "fayalite", &minerals::SLB_2022_nonnegative_endmembers::fayalite);
+  SLB_2022_nonnegative_endmembers.def(
+      "fealo3_perovskite_hs",
+      &minerals::SLB_2022_nonnegative_endmembers::fealo3_perovskite_hs);
+  SLB_2022_nonnegative_endmembers.def(
+      "hp_clinoferrosilite",
+      &minerals::SLB_2022_nonnegative_endmembers::hp_clinoferrosilite);
+  SLB_2022_nonnegative_endmembers.def(
+      "fe_ca_ferrite",
+      &minerals::SLB_2022_nonnegative_endmembers::fe_ca_ferrite);
+  SLB_2022_nonnegative_endmembers.def(
+      "fe_akimotoite",
+      &minerals::SLB_2022_nonnegative_endmembers::fe_akimotoite);
+  SLB_2022_nonnegative_endmembers.def(
+      "fe_perovskite",
+      &minerals::SLB_2022_nonnegative_endmembers::fe_perovskite);
+  SLB_2022_nonnegative_endmembers.def(
+      "fe_ringwoodite",
+      &minerals::SLB_2022_nonnegative_endmembers::fe_ringwoodite);
+  SLB_2022_nonnegative_endmembers.def(
+      "fe_wadsleyite",
+      &minerals::SLB_2022_nonnegative_endmembers::fe_wadsleyite);
+  SLB_2022_nonnegative_endmembers.def(
+      "fe_perovskite_low_spin",
+      &minerals::SLB_2022_nonnegative_endmembers::fe_perovskite_low_spin);
+  SLB_2022_nonnegative_endmembers.def(
+      "fe_nal_phase", &minerals::SLB_2022_nonnegative_endmembers::fe_nal_phase);
+  SLB_2022_nonnegative_endmembers.def(
+      "forsterite", &minerals::SLB_2022_nonnegative_endmembers::forsterite);
+  SLB_2022_nonnegative_endmembers.def(
+      "fe_postperovskite",
+      &minerals::SLB_2022_nonnegative_endmembers::fe_postperovskite);
+  SLB_2022_nonnegative_endmembers.def(
+      "ferrosilite", &minerals::SLB_2022_nonnegative_endmembers::ferrosilite);
+  SLB_2022_nonnegative_endmembers.def(
+      "grossular", &minerals::SLB_2022_nonnegative_endmembers::grossular);
+  SLB_2022_nonnegative_endmembers.def(
+      "hercynite", &minerals::SLB_2022_nonnegative_endmembers::hercynite);
+  SLB_2022_nonnegative_endmembers.def(
+      "hedenbergite", &minerals::SLB_2022_nonnegative_endmembers::hedenbergite);
+  SLB_2022_nonnegative_endmembers.def(
+      "hematite", &minerals::SLB_2022_nonnegative_endmembers::hematite);
+  SLB_2022_nonnegative_endmembers.def(
+      "fe2o3_perovskite_hs",
+      &minerals::SLB_2022_nonnegative_endmembers::fe2o3_perovskite_hs);
+  SLB_2022_nonnegative_endmembers.def(
+      "fe2o3_perovskite_ls",
+      &minerals::SLB_2022_nonnegative_endmembers::fe2o3_perovskite_ls);
+  SLB_2022_nonnegative_endmembers.def(
+      "high_pressure_magnetit",
+      &minerals::SLB_2022_nonnegative_endmembers::high_pressure_magnetit);
+  SLB_2022_nonnegative_endmembers.def(
+      "hs_fe2o3_post_perovski",
+      &minerals::SLB_2022_nonnegative_endmembers::hs_fe2o3_post_perovski);
+  SLB_2022_nonnegative_endmembers.def(
+      "jadeite", &minerals::SLB_2022_nonnegative_endmembers::jadeite);
+  SLB_2022_nonnegative_endmembers.def(
+      "kyanite", &minerals::SLB_2022_nonnegative_endmembers::kyanite);
+  SLB_2022_nonnegative_endmembers.def(
+      "ls_fe2o3_post_perovski",
+      &minerals::SLB_2022_nonnegative_endmembers::ls_fe2o3_post_perovski);
+  SLB_2022_nonnegative_endmembers.def(
+      "magnetite", &minerals::SLB_2022_nonnegative_endmembers::magnetite);
+  SLB_2022_nonnegative_endmembers.def(
+      "hp_clinoenstatite",
+      &minerals::SLB_2022_nonnegative_endmembers::hp_clinoenstatite);
+  SLB_2022_nonnegative_endmembers.def(
+      "mg_ca_ferrite",
+      &minerals::SLB_2022_nonnegative_endmembers::mg_ca_ferrite);
+  SLB_2022_nonnegative_endmembers.def(
+      "mg_akimotoite",
+      &minerals::SLB_2022_nonnegative_endmembers::mg_akimotoite);
+  SLB_2022_nonnegative_endmembers.def(
+      "mg_majorite", &minerals::SLB_2022_nonnegative_endmembers::mg_majorite);
+  SLB_2022_nonnegative_endmembers.def(
+      "mg_perovskite",
+      &minerals::SLB_2022_nonnegative_endmembers::mg_perovskite);
+  SLB_2022_nonnegative_endmembers.def(
+      "mg_ringwoodite",
+      &minerals::SLB_2022_nonnegative_endmembers::mg_ringwoodite);
+  SLB_2022_nonnegative_endmembers.def(
+      "mg_tschermaks",
+      &minerals::SLB_2022_nonnegative_endmembers::mg_tschermaks);
+  SLB_2022_nonnegative_endmembers.def(
+      "mg_wadsleyite",
+      &minerals::SLB_2022_nonnegative_endmembers::mg_wadsleyite);
+  SLB_2022_nonnegative_endmembers.def(
+      "mg_nal_phase", &minerals::SLB_2022_nonnegative_endmembers::mg_nal_phase);
+  SLB_2022_nonnegative_endmembers.def(
+      "mg_postperovskite",
+      &minerals::SLB_2022_nonnegative_endmembers::mg_postperovskite);
+  SLB_2022_nonnegative_endmembers.def(
+      "na_ca_ferrite",
+      &minerals::SLB_2022_nonnegative_endmembers::na_ca_ferrite);
+  SLB_2022_nonnegative_endmembers.def(
+      "na_majorite", &minerals::SLB_2022_nonnegative_endmembers::na_majorite);
+  SLB_2022_nonnegative_endmembers.def(
+      "nepheline", &minerals::SLB_2022_nonnegative_endmembers::nepheline);
+  SLB_2022_nonnegative_endmembers.def(
+      "na_nal_phase", &minerals::SLB_2022_nonnegative_endmembers::na_nal_phase);
+  SLB_2022_nonnegative_endmembers.def(
+      "ortho_diopside",
+      &minerals::SLB_2022_nonnegative_endmembers::ortho_diopside);
+  SLB_2022_nonnegative_endmembers.def(
+      "periclase", &minerals::SLB_2022_nonnegative_endmembers::periclase);
+  SLB_2022_nonnegative_endmembers.def(
+      "pyrope", &minerals::SLB_2022_nonnegative_endmembers::pyrope);
+  SLB_2022_nonnegative_endmembers.def(
+      "quartz", &minerals::SLB_2022_nonnegative_endmembers::quartz);
+  SLB_2022_nonnegative_endmembers.def(
+      "spinel", &minerals::SLB_2022_nonnegative_endmembers::spinel);
+  SLB_2022_nonnegative_endmembers.def(
+      "stishovite", &minerals::SLB_2022_nonnegative_endmembers::stishovite);
+  SLB_2022_nonnegative_endmembers.def(
+      "wustite", &minerals::SLB_2022_nonnegative_endmembers::wustite);
+  SLB_2022_nonnegative_endmembers.def(
+      "wustite_low_spin",
+      &minerals::SLB_2022_nonnegative_endmembers::wustite_low_spin);
+  SLB_2022_nonnegative_endmembers.def(
+      "c2c", &minerals::SLB_2022_nonnegative_endmembers::c2c);
+  SLB_2022_nonnegative_endmembers.def(
+      "cf", &minerals::SLB_2022_nonnegative_endmembers::cf);
+  SLB_2022_nonnegative_endmembers.def(
+      "cpx", &minerals::SLB_2022_nonnegative_endmembers::cpx);
+  SLB_2022_nonnegative_endmembers.def(
+      "gt", &minerals::SLB_2022_nonnegative_endmembers::gt);
+  SLB_2022_nonnegative_endmembers.def(
+      "il", &minerals::SLB_2022_nonnegative_endmembers::il);
+  SLB_2022_nonnegative_endmembers.def(
+      "mw", &minerals::SLB_2022_nonnegative_endmembers::mw);
+  SLB_2022_nonnegative_endmembers.def(
+      "nal", &minerals::SLB_2022_nonnegative_endmembers::nal);
+  SLB_2022_nonnegative_endmembers.def(
+      "ol", &minerals::SLB_2022_nonnegative_endmembers::ol);
+  SLB_2022_nonnegative_endmembers.def(
+      "opx", &minerals::SLB_2022_nonnegative_endmembers::opx);
+  SLB_2022_nonnegative_endmembers.def(
+      "plg", &minerals::SLB_2022_nonnegative_endmembers::plg);
+  SLB_2022_nonnegative_endmembers.def(
+      "ppv", &minerals::SLB_2022_nonnegative_endmembers::ppv);
+  SLB_2022_nonnegative_endmembers.def(
+      "pv", &minerals::SLB_2022_nonnegative_endmembers::pv);
+  SLB_2022_nonnegative_endmembers.def(
+      "ri", &minerals::SLB_2022_nonnegative_endmembers::ri);
+  SLB_2022_nonnegative_endmembers.def(
+      "wa", &minerals::SLB_2022_nonnegative_endmembers::wa);
+  auto SLB_2024_nonnegative_endmembers = catalog.def_submodule(
+      "SLB_2024_nonnegative_endmembers",
+      "SLB models with nonnegative endmember amounts in equilibrium.");
+  SLB_2024_nonnegative_endmembers.attr("phase_aliases") =
+      minerals::SLB_2024::phase_aliases();
+  SLB_2024_nonnegative_endmembers.def(
+      "ab", &minerals::SLB_2024_nonnegative_endmembers::ab);
+  SLB_2024_nonnegative_endmembers.def(
+      "acm", &minerals::SLB_2024_nonnegative_endmembers::acm);
+  SLB_2024_nonnegative_endmembers.def(
+      "al", &minerals::SLB_2024_nonnegative_endmembers::al);
+  SLB_2024_nonnegative_endmembers.def(
+      "alpv", &minerals::SLB_2024_nonnegative_endmembers::alpv);
+  SLB_2024_nonnegative_endmembers.def(
+      "an", &minerals::SLB_2024_nonnegative_endmembers::an);
+  SLB_2024_nonnegative_endmembers.def(
+      "anao", &minerals::SLB_2024_nonnegative_endmembers::anao);
+  SLB_2024_nonnegative_endmembers.def(
+      "andr", &minerals::SLB_2024_nonnegative_endmembers::andr);
+  SLB_2024_nonnegative_endmembers.def(
+      "apbo", &minerals::SLB_2024_nonnegative_endmembers::apbo);
+  SLB_2024_nonnegative_endmembers.def(
+      "appv", &minerals::SLB_2024_nonnegative_endmembers::appv);
+  SLB_2024_nonnegative_endmembers.def(
+      "capv", &minerals::SLB_2024_nonnegative_endmembers::capv);
+  SLB_2024_nonnegative_endmembers.def(
+      "cats", &minerals::SLB_2024_nonnegative_endmembers::cats);
+  SLB_2024_nonnegative_endmembers.def(
+      "cen", &minerals::SLB_2024_nonnegative_endmembers::cen);
+  SLB_2024_nonnegative_endmembers.def(
+      "co", &minerals::SLB_2024_nonnegative_endmembers::co);
+  SLB_2024_nonnegative_endmembers.def(
+      "coes", &minerals::SLB_2024_nonnegative_endmembers::coes);
+  SLB_2024_nonnegative_endmembers.def(
+      "cppv", &minerals::SLB_2024_nonnegative_endmembers::cppv);
+  SLB_2024_nonnegative_endmembers.def(
+      "crcf", &minerals::SLB_2024_nonnegative_endmembers::crcf);
+  SLB_2024_nonnegative_endmembers.def(
+      "crpv", &minerals::SLB_2024_nonnegative_endmembers::crpv);
+  SLB_2024_nonnegative_endmembers.def(
+      "di", &minerals::SLB_2024_nonnegative_endmembers::di);
+  SLB_2024_nonnegative_endmembers.def(
+      "en", &minerals::SLB_2024_nonnegative_endmembers::en);
+  SLB_2024_nonnegative_endmembers.def(
+      "esk", &minerals::SLB_2024_nonnegative_endmembers::esk);
+  SLB_2024_nonnegative_endmembers.def(
+      "fa", &minerals::SLB_2024_nonnegative_endmembers::fa);
+  SLB_2024_nonnegative_endmembers.def(
+      "fapv", &minerals::SLB_2024_nonnegative_endmembers::fapv);
+  SLB_2024_nonnegative_endmembers.def(
+      "fea", &minerals::SLB_2024_nonnegative_endmembers::fea);
+  SLB_2024_nonnegative_endmembers.def(
+      "fec2", &minerals::SLB_2024_nonnegative_endmembers::fec2);
+  SLB_2024_nonnegative_endmembers.def(
+      "fecf", &minerals::SLB_2024_nonnegative_endmembers::fecf);
+  SLB_2024_nonnegative_endmembers.def(
+      "fee", &minerals::SLB_2024_nonnegative_endmembers::fee);
+  SLB_2024_nonnegative_endmembers.def(
+      "feg", &minerals::SLB_2024_nonnegative_endmembers::feg);
+  SLB_2024_nonnegative_endmembers.def(
+      "feil", &minerals::SLB_2024_nonnegative_endmembers::feil);
+  SLB_2024_nonnegative_endmembers.def(
+      "fepv", &minerals::SLB_2024_nonnegative_endmembers::fepv);
+  SLB_2024_nonnegative_endmembers.def(
+      "feri", &minerals::SLB_2024_nonnegative_endmembers::feri);
+  SLB_2024_nonnegative_endmembers.def(
+      "fewa", &minerals::SLB_2024_nonnegative_endmembers::fewa);
+  SLB_2024_nonnegative_endmembers.def(
+      "fnal", &minerals::SLB_2024_nonnegative_endmembers::fnal);
+  SLB_2024_nonnegative_endmembers.def(
+      "fo", &minerals::SLB_2024_nonnegative_endmembers::fo);
+  SLB_2024_nonnegative_endmembers.def(
+      "fppv", &minerals::SLB_2024_nonnegative_endmembers::fppv);
+  SLB_2024_nonnegative_endmembers.def(
+      "fs", &minerals::SLB_2024_nonnegative_endmembers::fs);
+  SLB_2024_nonnegative_endmembers.def(
+      "gr", &minerals::SLB_2024_nonnegative_endmembers::gr);
+  SLB_2024_nonnegative_endmembers.def(
+      "hc", &minerals::SLB_2024_nonnegative_endmembers::hc);
+  SLB_2024_nonnegative_endmembers.def(
+      "he", &minerals::SLB_2024_nonnegative_endmembers::he);
+  SLB_2024_nonnegative_endmembers.def(
+      "hem", &minerals::SLB_2024_nonnegative_endmembers::hem);
+  SLB_2024_nonnegative_endmembers.def(
+      "hepv", &minerals::SLB_2024_nonnegative_endmembers::hepv);
+  SLB_2024_nonnegative_endmembers.def(
+      "hlpv", &minerals::SLB_2024_nonnegative_endmembers::hlpv);
+  SLB_2024_nonnegative_endmembers.def(
+      "hmag", &minerals::SLB_2024_nonnegative_endmembers::hmag);
+  SLB_2024_nonnegative_endmembers.def(
+      "hppv", &minerals::SLB_2024_nonnegative_endmembers::hppv);
+  SLB_2024_nonnegative_endmembers.def(
+      "jd", &minerals::SLB_2024_nonnegative_endmembers::jd);
+  SLB_2024_nonnegative_endmembers.def(
+      "knor", &minerals::SLB_2024_nonnegative_endmembers::knor);
+  SLB_2024_nonnegative_endmembers.def(
+      "ky", &minerals::SLB_2024_nonnegative_endmembers::ky);
+  SLB_2024_nonnegative_endmembers.def(
+      "lppv", &minerals::SLB_2024_nonnegative_endmembers::lppv);
+  SLB_2024_nonnegative_endmembers.def(
+      "mag", &minerals::SLB_2024_nonnegative_endmembers::mag);
+  SLB_2024_nonnegative_endmembers.def(
+      "mgc2", &minerals::SLB_2024_nonnegative_endmembers::mgc2);
+  SLB_2024_nonnegative_endmembers.def(
+      "mgcf", &minerals::SLB_2024_nonnegative_endmembers::mgcf);
+  SLB_2024_nonnegative_endmembers.def(
+      "mgil", &minerals::SLB_2024_nonnegative_endmembers::mgil);
+  SLB_2024_nonnegative_endmembers.def(
+      "mgmj", &minerals::SLB_2024_nonnegative_endmembers::mgmj);
+  SLB_2024_nonnegative_endmembers.def(
+      "mgpv", &minerals::SLB_2024_nonnegative_endmembers::mgpv);
+  SLB_2024_nonnegative_endmembers.def(
+      "mgri", &minerals::SLB_2024_nonnegative_endmembers::mgri);
+  SLB_2024_nonnegative_endmembers.def(
+      "mgts", &minerals::SLB_2024_nonnegative_endmembers::mgts);
+  SLB_2024_nonnegative_endmembers.def(
+      "mgwa", &minerals::SLB_2024_nonnegative_endmembers::mgwa);
+  SLB_2024_nonnegative_endmembers.def(
+      "mnal", &minerals::SLB_2024_nonnegative_endmembers::mnal);
+  SLB_2024_nonnegative_endmembers.def(
+      "mppv", &minerals::SLB_2024_nonnegative_endmembers::mppv);
+  SLB_2024_nonnegative_endmembers.def(
+      "nacf", &minerals::SLB_2024_nonnegative_endmembers::nacf);
+  SLB_2024_nonnegative_endmembers.def(
+      "namj", &minerals::SLB_2024_nonnegative_endmembers::namj);
+  SLB_2024_nonnegative_endmembers.def(
+      "neph", &minerals::SLB_2024_nonnegative_endmembers::neph);
+  SLB_2024_nonnegative_endmembers.def(
+      "nnal", &minerals::SLB_2024_nonnegative_endmembers::nnal);
+  SLB_2024_nonnegative_endmembers.def(
+      "odi", &minerals::SLB_2024_nonnegative_endmembers::odi);
+  SLB_2024_nonnegative_endmembers.def(
+      "pe", &minerals::SLB_2024_nonnegative_endmembers::pe);
+  SLB_2024_nonnegative_endmembers.def(
+      "picr", &minerals::SLB_2024_nonnegative_endmembers::picr);
+  SLB_2024_nonnegative_endmembers.def(
+      "pwo", &minerals::SLB_2024_nonnegative_endmembers::pwo);
+  SLB_2024_nonnegative_endmembers.def(
+      "py", &minerals::SLB_2024_nonnegative_endmembers::py);
+  SLB_2024_nonnegative_endmembers.def(
+      "qtz", &minerals::SLB_2024_nonnegative_endmembers::qtz);
+  SLB_2024_nonnegative_endmembers.def(
+      "smag", &minerals::SLB_2024_nonnegative_endmembers::smag);
+  SLB_2024_nonnegative_endmembers.def(
+      "sp", &minerals::SLB_2024_nonnegative_endmembers::sp);
+  SLB_2024_nonnegative_endmembers.def(
+      "st", &minerals::SLB_2024_nonnegative_endmembers::st);
+  SLB_2024_nonnegative_endmembers.def(
+      "wo", &minerals::SLB_2024_nonnegative_endmembers::wo);
+  SLB_2024_nonnegative_endmembers.def(
+      "wu", &minerals::SLB_2024_nonnegative_endmembers::wu);
+  SLB_2024_nonnegative_endmembers.def(
+      "wuls", &minerals::SLB_2024_nonnegative_endmembers::wuls);
+  SLB_2024_nonnegative_endmembers.def(
+      "c2c_pyroxene", &minerals::SLB_2024_nonnegative_endmembers::c2c_pyroxene);
+  SLB_2024_nonnegative_endmembers.def(
+      "calcium_ferrite_structured_phase",
+      &minerals::SLB_2024_nonnegative_endmembers::
+          calcium_ferrite_structured_phase);
+  SLB_2024_nonnegative_endmembers.def(
+      "clinopyroxene",
+      &minerals::SLB_2024_nonnegative_endmembers::clinopyroxene);
+  SLB_2024_nonnegative_endmembers.def(
+      "garnet", &minerals::SLB_2024_nonnegative_endmembers::garnet);
+  SLB_2024_nonnegative_endmembers.def(
+      "ilmenite", &minerals::SLB_2024_nonnegative_endmembers::ilmenite);
+  SLB_2024_nonnegative_endmembers.def(
+      "ferropericlase",
+      &minerals::SLB_2024_nonnegative_endmembers::ferropericlase);
+  SLB_2024_nonnegative_endmembers.def(
+      "ferropericlase_relaxed",
+      &minerals::SLB_2024_nonnegative_endmembers::ferropericlase_relaxed);
+  SLB_2024_nonnegative_endmembers.def(
+      "new_aluminous_phase",
+      &minerals::SLB_2024_nonnegative_endmembers::new_aluminous_phase);
+  SLB_2024_nonnegative_endmembers.def(
+      "olivine", &minerals::SLB_2024_nonnegative_endmembers::olivine);
+  SLB_2024_nonnegative_endmembers.def(
+      "orthopyroxene",
+      &minerals::SLB_2024_nonnegative_endmembers::orthopyroxene);
+  SLB_2024_nonnegative_endmembers.def(
+      "plagioclase", &minerals::SLB_2024_nonnegative_endmembers::plagioclase);
+  SLB_2024_nonnegative_endmembers.def(
+      "post_perovskite",
+      &minerals::SLB_2024_nonnegative_endmembers::post_perovskite);
+  SLB_2024_nonnegative_endmembers.def(
+      "bridgmanite", &minerals::SLB_2024_nonnegative_endmembers::bridgmanite);
+  SLB_2024_nonnegative_endmembers.def(
+      "bridgmanite_relaxed",
+      &minerals::SLB_2024_nonnegative_endmembers::bridgmanite_relaxed);
+  SLB_2024_nonnegative_endmembers.def(
+      "ringwoodite", &minerals::SLB_2024_nonnegative_endmembers::ringwoodite);
+  SLB_2024_nonnegative_endmembers.def(
+      "mg_fe_aluminous_spinel",
+      &minerals::SLB_2024_nonnegative_endmembers::mg_fe_aluminous_spinel);
+  SLB_2024_nonnegative_endmembers.def(
+      "wadsleyite", &minerals::SLB_2024_nonnegative_endmembers::wadsleyite);
+  SLB_2024_nonnegative_endmembers.def(
+      "albite", &minerals::SLB_2024_nonnegative_endmembers::albite);
+  SLB_2024_nonnegative_endmembers.def(
+      "acmite", &minerals::SLB_2024_nonnegative_endmembers::acmite);
+  SLB_2024_nonnegative_endmembers.def(
+      "almandine", &minerals::SLB_2024_nonnegative_endmembers::almandine);
+  SLB_2024_nonnegative_endmembers.def(
+      "al_perovskite",
+      &minerals::SLB_2024_nonnegative_endmembers::al_perovskite);
+  SLB_2024_nonnegative_endmembers.def(
+      "anorthite", &minerals::SLB_2024_nonnegative_endmembers::anorthite);
+  SLB_2024_nonnegative_endmembers.def(
+      "alpha_nao2_phase",
+      &minerals::SLB_2024_nonnegative_endmembers::alpha_nao2_phase);
+  SLB_2024_nonnegative_endmembers.def(
+      "grossular", &minerals::SLB_2024_nonnegative_endmembers::grossular);
+  SLB_2024_nonnegative_endmembers.def(
+      "alpha_pbo_2_sio_2",
+      &minerals::SLB_2024_nonnegative_endmembers::alpha_pbo_2_sio_2);
+  SLB_2024_nonnegative_endmembers.def(
+      "al_post_perovskite",
+      &minerals::SLB_2024_nonnegative_endmembers::al_post_perovskite);
+  SLB_2024_nonnegative_endmembers.def(
+      "ca_perovskite",
+      &minerals::SLB_2024_nonnegative_endmembers::ca_perovskite);
+  SLB_2024_nonnegative_endmembers.def(
+      "lime_tschermak",
+      &minerals::SLB_2024_nonnegative_endmembers::lime_tschermak);
+  SLB_2024_nonnegative_endmembers.def(
+      "clinoenstatite",
+      &minerals::SLB_2024_nonnegative_endmembers::clinoenstatite);
+  SLB_2024_nonnegative_endmembers.def(
+      "corundum", &minerals::SLB_2024_nonnegative_endmembers::corundum);
+  SLB_2024_nonnegative_endmembers.def(
+      "coesite", &minerals::SLB_2024_nonnegative_endmembers::coesite);
+  SLB_2024_nonnegative_endmembers.def(
+      "cr_post_perovskite",
+      &minerals::SLB_2024_nonnegative_endmembers::cr_post_perovskite);
+  SLB_2024_nonnegative_endmembers.def(
+      "cr_ca_ferrite",
+      &minerals::SLB_2024_nonnegative_endmembers::cr_ca_ferrite);
+  SLB_2024_nonnegative_endmembers.def(
+      "cr_perovskite",
+      &minerals::SLB_2024_nonnegative_endmembers::cr_perovskite);
+  SLB_2024_nonnegative_endmembers.def(
+      "diopside", &minerals::SLB_2024_nonnegative_endmembers::diopside);
+  SLB_2024_nonnegative_endmembers.def(
+      "enstatite", &minerals::SLB_2024_nonnegative_endmembers::enstatite);
+  SLB_2024_nonnegative_endmembers.def(
+      "eskolaite", &minerals::SLB_2024_nonnegative_endmembers::eskolaite);
+  SLB_2024_nonnegative_endmembers.def(
+      "fayalite", &minerals::SLB_2024_nonnegative_endmembers::fayalite);
+  SLB_2024_nonnegative_endmembers.def(
+      "fealo3_perovskite_hs",
+      &minerals::SLB_2024_nonnegative_endmembers::fealo3_perovskite_hs);
+  SLB_2024_nonnegative_endmembers.def(
+      "alpha_bcc_iron",
+      &minerals::SLB_2024_nonnegative_endmembers::alpha_bcc_iron);
+  SLB_2024_nonnegative_endmembers.def(
+      "hp_clinoferrosilite",
+      &minerals::SLB_2024_nonnegative_endmembers::hp_clinoferrosilite);
+  SLB_2024_nonnegative_endmembers.def(
+      "fe_ca_ferrite",
+      &minerals::SLB_2024_nonnegative_endmembers::fe_ca_ferrite);
+  SLB_2024_nonnegative_endmembers.def(
+      "epsilon_hcp_iron",
+      &minerals::SLB_2024_nonnegative_endmembers::epsilon_hcp_iron);
+  SLB_2024_nonnegative_endmembers.def(
+      "gamma_fcc_iron",
+      &minerals::SLB_2024_nonnegative_endmembers::gamma_fcc_iron);
+  SLB_2024_nonnegative_endmembers.def(
+      "fe_akimotoite",
+      &minerals::SLB_2024_nonnegative_endmembers::fe_akimotoite);
+  SLB_2024_nonnegative_endmembers.def(
+      "fe_perovskite",
+      &minerals::SLB_2024_nonnegative_endmembers::fe_perovskite);
+  SLB_2024_nonnegative_endmembers.def(
+      "fe_ringwoodite",
+      &minerals::SLB_2024_nonnegative_endmembers::fe_ringwoodite);
+  SLB_2024_nonnegative_endmembers.def(
+      "fe_wadsleyite",
+      &minerals::SLB_2024_nonnegative_endmembers::fe_wadsleyite);
+  SLB_2024_nonnegative_endmembers.def(
+      "fe_nal_phase", &minerals::SLB_2024_nonnegative_endmembers::fe_nal_phase);
+  SLB_2024_nonnegative_endmembers.def(
+      "forsterite", &minerals::SLB_2024_nonnegative_endmembers::forsterite);
+  SLB_2024_nonnegative_endmembers.def(
+      "fe_postperovskite",
+      &minerals::SLB_2024_nonnegative_endmembers::fe_postperovskite);
+  SLB_2024_nonnegative_endmembers.def(
+      "ferrosilite", &minerals::SLB_2024_nonnegative_endmembers::ferrosilite);
+  SLB_2024_nonnegative_endmembers.def(
+      "hercynite", &minerals::SLB_2024_nonnegative_endmembers::hercynite);
+  SLB_2024_nonnegative_endmembers.def(
+      "hedenbergite", &minerals::SLB_2024_nonnegative_endmembers::hedenbergite);
+  SLB_2024_nonnegative_endmembers.def(
+      "hematite", &minerals::SLB_2024_nonnegative_endmembers::hematite);
+  SLB_2024_nonnegative_endmembers.def(
+      "fe2o3_perovskite_hs",
+      &minerals::SLB_2024_nonnegative_endmembers::fe2o3_perovskite_hs);
+  SLB_2024_nonnegative_endmembers.def(
+      "fe2o3_perovskite_ls",
+      &minerals::SLB_2024_nonnegative_endmembers::fe2o3_perovskite_ls);
+  SLB_2024_nonnegative_endmembers.def(
+      "high_pressure_magnetit",
+      &minerals::SLB_2024_nonnegative_endmembers::high_pressure_magnetit);
+  SLB_2024_nonnegative_endmembers.def(
+      "hs_fe2o3_post_perovski",
+      &minerals::SLB_2024_nonnegative_endmembers::hs_fe2o3_post_perovski);
+  SLB_2024_nonnegative_endmembers.def(
+      "jadeite", &minerals::SLB_2024_nonnegative_endmembers::jadeite);
+  SLB_2024_nonnegative_endmembers.def(
+      "knorringite", &minerals::SLB_2024_nonnegative_endmembers::knorringite);
+  SLB_2024_nonnegative_endmembers.def(
+      "kyanite", &minerals::SLB_2024_nonnegative_endmembers::kyanite);
+  SLB_2024_nonnegative_endmembers.def(
+      "ls_fe2o3_post_perovski",
+      &minerals::SLB_2024_nonnegative_endmembers::ls_fe2o3_post_perovski);
+  SLB_2024_nonnegative_endmembers.def(
+      "magnetite", &minerals::SLB_2024_nonnegative_endmembers::magnetite);
+  SLB_2024_nonnegative_endmembers.def(
+      "hp_clinoenstatite",
+      &minerals::SLB_2024_nonnegative_endmembers::hp_clinoenstatite);
+  SLB_2024_nonnegative_endmembers.def(
+      "mg_ca_ferrite",
+      &minerals::SLB_2024_nonnegative_endmembers::mg_ca_ferrite);
+  SLB_2024_nonnegative_endmembers.def(
+      "mg_akimotoite",
+      &minerals::SLB_2024_nonnegative_endmembers::mg_akimotoite);
+  SLB_2024_nonnegative_endmembers.def(
+      "mg_majorite", &minerals::SLB_2024_nonnegative_endmembers::mg_majorite);
+  SLB_2024_nonnegative_endmembers.def(
+      "mg_perovskite",
+      &minerals::SLB_2024_nonnegative_endmembers::mg_perovskite);
+  SLB_2024_nonnegative_endmembers.def(
+      "mg_ringwoodite",
+      &minerals::SLB_2024_nonnegative_endmembers::mg_ringwoodite);
+  SLB_2024_nonnegative_endmembers.def(
+      "mg_tschermaks",
+      &minerals::SLB_2024_nonnegative_endmembers::mg_tschermaks);
+  SLB_2024_nonnegative_endmembers.def(
+      "mg_wadsleyite",
+      &minerals::SLB_2024_nonnegative_endmembers::mg_wadsleyite);
+  SLB_2024_nonnegative_endmembers.def(
+      "mg_nal_phase", &minerals::SLB_2024_nonnegative_endmembers::mg_nal_phase);
+  SLB_2024_nonnegative_endmembers.def(
+      "mg_postperovskite",
+      &minerals::SLB_2024_nonnegative_endmembers::mg_postperovskite);
+  SLB_2024_nonnegative_endmembers.def(
+      "na_ca_ferrite",
+      &minerals::SLB_2024_nonnegative_endmembers::na_ca_ferrite);
+  SLB_2024_nonnegative_endmembers.def(
+      "na_majorite", &minerals::SLB_2024_nonnegative_endmembers::na_majorite);
+  SLB_2024_nonnegative_endmembers.def(
+      "nepheline", &minerals::SLB_2024_nonnegative_endmembers::nepheline);
+  SLB_2024_nonnegative_endmembers.def(
+      "na_nal_phase", &minerals::SLB_2024_nonnegative_endmembers::na_nal_phase);
+  SLB_2024_nonnegative_endmembers.def(
+      "ortho_diopside",
+      &minerals::SLB_2024_nonnegative_endmembers::ortho_diopside);
+  SLB_2024_nonnegative_endmembers.def(
+      "periclase", &minerals::SLB_2024_nonnegative_endmembers::periclase);
+  SLB_2024_nonnegative_endmembers.def(
+      "pircochromite",
+      &minerals::SLB_2024_nonnegative_endmembers::pircochromite);
+  SLB_2024_nonnegative_endmembers.def(
+      "pseudo_wollastonite",
+      &minerals::SLB_2024_nonnegative_endmembers::pseudo_wollastonite);
+  SLB_2024_nonnegative_endmembers.def(
+      "pyrope", &minerals::SLB_2024_nonnegative_endmembers::pyrope);
+  SLB_2024_nonnegative_endmembers.def(
+      "quartz", &minerals::SLB_2024_nonnegative_endmembers::quartz);
+  SLB_2024_nonnegative_endmembers.def(
+      "spinel", &minerals::SLB_2024_nonnegative_endmembers::spinel);
+  SLB_2024_nonnegative_endmembers.def(
+      "stishovite", &minerals::SLB_2024_nonnegative_endmembers::stishovite);
+  SLB_2024_nonnegative_endmembers.def(
+      "wollastonite", &minerals::SLB_2024_nonnegative_endmembers::wollastonite);
+  SLB_2024_nonnegative_endmembers.def(
+      "wustite", &minerals::SLB_2024_nonnegative_endmembers::wustite);
+  SLB_2024_nonnegative_endmembers.def(
+      "wustite_low_spin",
+      &minerals::SLB_2024_nonnegative_endmembers::wustite_low_spin);
+  SLB_2024_nonnegative_endmembers.def(
+      "c2c", &minerals::SLB_2024_nonnegative_endmembers::c2c);
+  SLB_2024_nonnegative_endmembers.def(
+      "cf", &minerals::SLB_2024_nonnegative_endmembers::cf);
+  SLB_2024_nonnegative_endmembers.def(
+      "cpx", &minerals::SLB_2024_nonnegative_endmembers::cpx);
+  SLB_2024_nonnegative_endmembers.def(
+      "gt", &minerals::SLB_2024_nonnegative_endmembers::gt);
+  SLB_2024_nonnegative_endmembers.def(
+      "il", &minerals::SLB_2024_nonnegative_endmembers::il);
+  SLB_2024_nonnegative_endmembers.def(
+      "mw", &minerals::SLB_2024_nonnegative_endmembers::mw);
+  SLB_2024_nonnegative_endmembers.def(
+      "nal", &minerals::SLB_2024_nonnegative_endmembers::nal);
+  SLB_2024_nonnegative_endmembers.def(
+      "ol", &minerals::SLB_2024_nonnegative_endmembers::ol);
+  SLB_2024_nonnegative_endmembers.def(
+      "opx", &minerals::SLB_2024_nonnegative_endmembers::opx);
+  SLB_2024_nonnegative_endmembers.def(
+      "plg", &minerals::SLB_2024_nonnegative_endmembers::plg);
+  SLB_2024_nonnegative_endmembers.def(
+      "ppv", &minerals::SLB_2024_nonnegative_endmembers::ppv);
+  SLB_2024_nonnegative_endmembers.def(
+      "pv", &minerals::SLB_2024_nonnegative_endmembers::pv);
+  SLB_2024_nonnegative_endmembers.def(
+      "ri", &minerals::SLB_2024_nonnegative_endmembers::ri);
+  SLB_2024_nonnegative_endmembers.def(
+      "wa", &minerals::SLB_2024_nonnegative_endmembers::wa);
 }
 } // namespace burnman::python

@@ -20,6 +20,10 @@ metapelite and metabasite solutions, including melts.
 mp50MnNCKFMASHTO provides Mn-bearing metapelite solutions.
 SLB_2011, JH_2015 and SLB_2024 provide mantle models and relaxed spin solutions.
 SLB_2005, SLB_2011_ZSB_2013 and SLB_2022 retain the original dataset names.
+SLB_2022_nonnegative_endmembers and SLB_2024_nonnegative_endmembers add linear
+bounds to their corresponding catalogues so all endmember amounts are
+nonnegative in equilibrium. There is no thermodynamic reason to do this;
+but it is required to match HeFESTo behaviour.
 ICL_2018, KMFBZ_2017, Matas_etal_2007, Murakami_2013 and Murakami_etal_2012
 provide core and mantle models. RS_2014_liquids supplies magnetic fayalite
 liquid; Sundman_1991 provides magnetic iron phases. The other catalogue
@@ -56,11 +60,13 @@ from .._core.minerals import (
     ig51W24,
     ig51G25,
     SLB_2024,
+    SLB_2024_nonnegative_endmembers,
     DKS_2013_solids,
     DKS_2013_liquids,
     SLB_2005,
     SLB_2011_ZSB_2013,
     SLB_2022,
+    SLB_2022_nonnegative_endmembers,
     HHPH_2013,
     HP_2011_fluids,
     ig50NCKFMASTOCr,
@@ -92,11 +98,13 @@ __all__ = [
     "ig51W24",
     "ig51G25",
     "SLB_2024",
+    "SLB_2024_nonnegative_endmembers",
     "DKS_2013_solids",
     "DKS_2013_liquids",
     "SLB_2005",
     "SLB_2011_ZSB_2013",
     "SLB_2022",
+    "SLB_2022_nonnegative_endmembers",
     "HHPH_2013",
     "HP_2011_fluids",
     "ig50NCKFMASTOCr",

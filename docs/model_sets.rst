@@ -28,6 +28,8 @@ Standard calibrated collections
      - Collection
    * - ``model_sets.slb2024()``
      - Active SLB2024 HeFESTo solids, including iron; no melts or fluids.
+   * - ``model_sets.slb2024_nonnegative_endmembers()``
+     - Active SLB2024 solids with nonnegative endmember amounts in equilibrium.
    * - ``model_sets.metapelite()``
      - Matched metapelite models, HP dataset 6.2 and PS94 water.
    * - ``model_sets.metabasite("dio")`` or
@@ -154,6 +156,10 @@ Mantle solids and solutions
      - SLB2022 mantle endmembers and solid solutions.
    * - ``SLB_2024``
      - SLB2024 endmembers, solid solutions, spin models and metallic iron.
+   * - ``SLB_2022_nonnegative_endmembers``
+     - SLB2022 models with nonnegative endmember amounts in equilibrium.
+   * - ``SLB_2024_nonnegative_endmembers``
+     - SLB2024 models with nonnegative endmember amounts in equilibrium.
    * - ``JH_2015``
      - Jennings–Holland mantle solution models and associated endmembers.
    * - ``HHPH_2013``

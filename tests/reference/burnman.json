@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/geodynamics/burnman",
-  "commit": "027fdf481e150542eaa9430951be2b2ad442c938",
+  "commit": "44a1a07de257b014c1c3d039cf4c17e04af31c52",
   "volume_root_xtol_m3_per_mol": 1e-24,
   "historical_commits": {
     "authors_and_model_sets": "39b582cd23954fabd3bdbbee6526a522b1d97bc9",

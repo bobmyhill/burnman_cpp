@@ -70,7 +70,7 @@
     "required_thermal_phases": []
   },
   "temperature_K": 4273.15,
-  "volume_m3": 3.02914031761423e-05,
+  "volume_m3": 3.076362738669077e-05,
   "pressure_range_Pa": [
     0.0,
     140000000000.0

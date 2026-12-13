@@ -92,9 +92,6 @@ def test_two_phase_out_arms_continue_through_a_solvus_coalescence(
 
 
 def test_basalt_ps_critical_endpoints_with_higher_gibbs_variance():
-    # Cropped from the 81x81 basalt discovery grid at 0-40 GPa. Gibbs phase
-    # variance counts chemical degrees of freedom, not the number of plotted
-    # directions. These ordinary critical endpoints have variance five/three.
     source = Path(__file__).parent / "data/basalt_ps_critical_endpoints.json"
     data = json.loads(source.read_text())
     phases, _ = load_dataset("SLB_2024", data["models"]["phase_names"])

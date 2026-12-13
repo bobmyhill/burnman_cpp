@@ -134,18 +134,57 @@ def test_slb2022_cell_metadata_does_not_rescale_molar_properties():
     assert bm.mineral_params({"Z": 4.0}).Z == 4.0
 
 
-def test_slb2022_solution_selection():
-    phases, metadata = minerals.load_dataset("SLB_2022")
-    assert metadata["dataset"].endswith("SLB_2022")
+@pytest.mark.parametrize(
+    "dataset, nonnegative",
+    [
+        ("SLB_2022", False),
+        ("SLB_2022_nonnegative_endmembers", True),
+        ("SLB_2024", False),
+        ("SLB_2024_nonnegative_endmembers", True),
+    ],
+)
+def test_slb_solution_selection(dataset, nonnegative):
+    phases, metadata = minerals.load_dataset(dataset)
+    assert metadata["dataset"].rsplit(".", 1)[-1] == dataset
     names = [phase.name for phase in phases]
     assert len(names) == len(set(names))
-    assert any(isinstance(phase, bm.Solution) for phase in phases)
-    olivine = minerals.SLB_2022.olivine()
+    solutions = [phase for phase in phases if isinstance(phase, bm.Solution)]
+    assert solutions
+    for phase in solutions:
+        if nonnegative:
+            np.testing.assert_array_equal(
+                phase.endmember_constraints, np.eye(phase.n_endmembers)
+            )
+        else:
+            assert phase.endmember_constraints is None
+
+    olivine = getattr(minerals, dataset).olivine()
     olivine.set_composition([0.9, 0.1])
     olivine.set_state(10e9, 1200)
     np.testing.assert_allclose(
         [olivine.formula["Mg"], olivine.formula["Fe"]], [1.8, 0.2]
     )
+
+
+@pytest.mark.parametrize(
+    "dataset, name, entropy",
+    [
+        (minerals.SLB_2022, "nnal", 34.5788779299),
+        (minerals.SLB_2024, "nnal", 34.5788779299),
+        (minerals.SLB_2022, "sp", 43.7631895264),
+        (minerals.SLB_2024, "sp", 0.0),
+    ],
+)
+def test_slb_disordered_endmember_entropy(dataset, name, entropy):
+    phase = getattr(dataset, name)()
+    bare = bm.Mineral(phase.params)
+    pressure, temperature = 15.0e9, 1400.0
+    for mineral in (phase, bare):
+        mineral.set_state(pressure, temperature)
+    assert phase.molar_entropy - bare.molar_entropy == pytest.approx(entropy)
+    assert phase.molar_gibbs - bare.molar_gibbs == pytest.approx(-temperature * entropy)
+    assert phase.molar_heat_capacity_p == pytest.approx(bare.molar_heat_capacity_p)
+    assert phase.molar_volume == pytest.approx(bare.molar_volume)
 
 
 @pytest.mark.parametrize(
