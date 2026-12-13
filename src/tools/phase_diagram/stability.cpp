@@ -290,7 +290,10 @@ types::FormulaMap Engine::composition_at(double x) const {
 }
 void Engine::set_bulk(double x) {
   bulk = composition_at(x);
-  full_bulk = full_start + x * bulk_direction;
+  const Eigen::VectorXd next = full_start + x * bulk_direction;
+  if (next != full_bulk)
+    bulk_face_normal.resize(0);
+  full_bulk = next;
   for (std::size_t k = 0; k < components.size(); ++k)
     b[static_cast<Eigen::Index>(k)] = full_bulk[components[k]];
 }
@@ -793,6 +796,7 @@ void Engine::set_pt(double p, double t) {
         phase.material->get_pressure() == p &&
         phase.material->get_temperature() == t)
       continue;
+    const bool was_available = phase.available;
     phase.available = true;
     phase.domain_error.clear();
     try {
@@ -846,6 +850,8 @@ void Engine::set_pt(double p, double t) {
       phase.available = false;
       phase.domain_error = phase.material->get_name() + ": " + error.what();
     }
+    if (!was_available && phase.available)
+      bulk_face_normal.resize(0);
   }
 }
 bool Engine::eos_bulk_feasible(double p, double t) {
@@ -938,15 +944,26 @@ Eigen::MatrixXd Engine::feasible_vertices(const Phase &ph) const {
   // every phase. Restrict tangent-plane searches to that chemical face; the
   // chemical potentials of absent elements are otherwise undetermined.
   const double tolerance = 1.e-12 * full_bulk.norm();
-  if ((full_bulk.array().abs() > tolerance).all())
+  const bool all_present = (full_bulk.array().abs() > tolerance).all();
+  if (all_present && !bulk_face_normal.size())
     return ph.vertices;
+  Eigen::VectorXd face;
+  if (bulk_face_normal.size()) {
+    face = Eigen::VectorXd::Zero(ph.a.rows());
+    for (std::size_t k = 0; k < components.size(); ++k)
+      face += ph.a.col(components[k]) *
+              bulk_face_normal[static_cast<Eigen::Index>(k)];
+  }
   std::vector<Eigen::Index> rows;
   for (Eigen::Index i = 0; i < ph.vertices.rows(); ++i) {
+    if (face.size() && std::abs(ph.vertices.row(i).dot(face)) > 1.e-10)
+      continue;
     bool feasible = true;
-    for (Eigen::Index k = 0; k < full_bulk.size(); ++k)
-      if (std::abs(full_bulk[k]) <= tolerance &&
-          std::abs(ph.vertices.row(i).dot(ph.a.col(k))) > 1.e-10)
-        feasible = false;
+    if (!all_present)
+      for (Eigen::Index k = 0; k < full_bulk.size(); ++k)
+        if (std::abs(full_bulk[k]) <= tolerance &&
+            std::abs(ph.vertices.row(i).dot(ph.a.col(k))) > 1.e-10)
+          feasible = false;
     if (feasible)
       rows.push_back(i);
   }
@@ -1750,16 +1767,56 @@ WorkState Engine::stable(double p, double t) {
       Eigen::VectorXd p;
     };
     std::vector<Compound> compounds;
-    for (std::size_t i = 0; i < phases.size(); ++i) {
-      if (!phases[i].available)
-        continue;
-      for (int j = 0; j < phases[i].vertices.rows(); ++j)
-        compounds.push_back(
-            {static_cast<int>(i), phases[i].vertices.row(j).transpose()});
-      if (phases[i].solution)
-        compounds.push_back({static_cast<int>(i),
-                             phases[i].vertices.colwise().mean().transpose()});
-    }
+    auto seed_compounds = [&] {
+      compounds.clear();
+      for (std::size_t i = 0; i < phases.size(); ++i) {
+        if (!phases[i].available)
+          continue;
+        const auto vertices = bulk_face_normal.size()
+                                  ? feasible_vertices(phases[i])
+                                  : phases[i].vertices;
+        for (Eigen::Index j = 0; j < vertices.rows(); ++j)
+          compounds.push_back(
+              {static_cast<int>(i), vertices.row(j).transpose()});
+        if (phases[i].solution && vertices.rows())
+          compounds.push_back(
+              {static_cast<int>(i), vertices.colwise().mean().transpose()});
+      }
+    };
+    bulk_face_normal.resize(0);
+    seed_compounds();
+    Eigen::Index dependent_component = b.size();
+    auto solve_mesh = [&] {
+      const bool on_face = dependent_component < b.size();
+      Eigen::VectorXd target(b.size() - on_face);
+      target.head(dependent_component) = b.head(dependent_component);
+      if (on_face)
+        target.tail(b.size() - dependent_component - 1) =
+            b.tail(b.size() - dependent_component - 1);
+      Eigen::MatrixXd a(compounds.size(), target.size());
+      Eigen::VectorXd g(compounds.size());
+      for (std::size_t i = 0; i < compounds.size(); ++i) {
+        const auto &c = compounds[i];
+        g[static_cast<Eigen::Index>(i)] = energy(c.phase, c.p);
+        const Eigen::VectorXd formula =
+            phases[static_cast<std::size_t>(c.phase)].a.transpose() * c.p;
+        Eigen::Index column = 0;
+        for (Eigen::Index k = 0; k < b.size(); ++k)
+          if (k != dependent_component)
+            a(static_cast<Eigen::Index>(i), column++) =
+                formula[components[static_cast<std::size_t>(k)]];
+      }
+      auto result = polytope::gibbs_linear_program(a, g, target);
+      if (on_face) {
+        Eigen::VectorXd potentials = Eigen::VectorXd::Zero(b.size());
+        potentials.head(dependent_component) =
+            result.chemical_potentials.head(dependent_component);
+        potentials.tail(b.size() - dependent_component - 1) =
+            result.chemical_potentials.tail(b.size() - dependent_component - 1);
+        result.chemical_potentials = std::move(potentials);
+      }
+      return result;
+    };
     polytope::GibbsLPResult lp;
     auto equilibrate_lp = [&](double amount_tolerance) {
       PhaseStates seeds;
@@ -1831,19 +1888,19 @@ WorkState Engine::stable(double p, double t) {
     // still need refinement and equilibrium checks before accepting the result.
     for (int iteration = 0; iteration < settings.max_refinement_iterations;
          ++iteration) {
-      Eigen::MatrixXd a(compounds.size(), components.size());
-      Eigen::VectorXd g(compounds.size());
-      for (std::size_t i = 0; i < compounds.size(); ++i) {
-        auto &c = compounds[i];
-        g[static_cast<Eigen::Index>(i)] = energy(c.phase, c.p);
-        auto full =
-            (phases[static_cast<std::size_t>(c.phase)].a.transpose() * c.p)
-                .eval();
-        for (std::size_t k = 0; k < components.size(); ++k)
-          a(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(k)) =
-              full[components[k]];
+      lp = solve_mesh();
+      if (!iteration && lp.bulk_face_normal.size() && b.size() > 1) {
+        // The initial mesh spans all available vertices. On its supporting
+        // face, one mass balance follows from the others. Dropping that
+        // balance keeps roundoff in new mesh points out of the normal
+        // direction.
+        bulk_face_normal = std::move(lp.bulk_face_normal);
+        (b.array() != 0.)
+            .select(bulk_face_normal.cwiseAbs().array(), 0.)
+            .maxCoeff(&dependent_component);
+        seed_compounds();
+        lp = solve_mesh();
       }
-      lp = polytope::gibbs_linear_program(a, g, b);
       double worst = 0.;
       int added = 0;
       for (std::size_t i = 0; i < phases.size(); ++i) {
@@ -1908,8 +1965,8 @@ WorkState Engine::stable(double p, double t) {
         // can otherwise hide a feasible direction towards a lower-energy phase.
         for (const auto &state : equilibrium.state.phases) {
           added += add_compound(state.candidate_index, state.composition);
-          const auto &vertices =
-              phases[static_cast<std::size_t>(state.candidate_index)].vertices;
+          const auto vertices = feasible_vertices(
+              phases[static_cast<std::size_t>(state.candidate_index)]);
           // Neighbouring feasible compositions constrain chemical-potential
           // slopes that a discrete LP otherwise leaves underdetermined.
           for (int vertex = 0; vertex < vertices.rows(); ++vertex)

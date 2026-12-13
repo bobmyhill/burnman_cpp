@@ -78,7 +78,7 @@ struct Engine {
   // Elements needed to express the mass-balance equations without redundancy.
   // full_bulk retains every element for the final mass-balance check.
   std::vector<int> components;
-  Eigen::VectorXd b, full_bulk, potential_seed;
+  Eigen::VectorXd b, full_bulk, potential_seed, bulk_face_normal;
   int equilibrium_solves = 0, minimization_calls = 0;
   Engine(const types::FormulaMap &,
          const std::vector<std::shared_ptr<Material>> &, const Settings &,

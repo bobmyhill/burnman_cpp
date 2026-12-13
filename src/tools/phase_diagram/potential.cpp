@@ -406,6 +406,8 @@ WorkState Engine::feasible_start(double p, double t) {
         formulae,
         Eigen::VectorXd::Zero(static_cast<Eigen::Index>(compounds.size())), b);
     potential_seed = balance.chemical_potentials;
+    if (!bulk_face_normal.size())
+      bulk_face_normal = balance.bulk_face_normal;
     PhaseStates states;
     for (std::size_t base = 0; base < phases.size(); ++base) {
       PhaseState phase;
