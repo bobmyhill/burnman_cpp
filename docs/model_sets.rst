@@ -26,6 +26,10 @@ Standard calibrated collections
 
    * - Factory
      - Collection
+   * - ``model_sets.slb2022()``
+     - The 22 calibrated SLB2022 HeFESTo solids for chromium-free, all-ferrous bulk.
+   * - ``model_sets.slb2022_nonnegative_endmembers()``
+     - The same SLB2022 solids with nonnegative endmember amounts in equilibrium.
    * - ``model_sets.slb2024()``
      - Active SLB2024 HeFESTo solids, including iron; no melts or fluids.
    * - ``model_sets.slb2024_nonnegative_endmembers()``
@@ -46,10 +50,9 @@ Inspect ``models.to_dict()`` for calibration, source, citation, fluid model and
 pressure guidance. Guidance does not override an individual equation of state's
 domain. Separate factory calls supply independent model objects.
 
-These are all five implemented ``model_sets`` factories. ``metabasite()``
-defaults to ``"dio"`` and ``igneous()`` to ``"G25"``. The metapelite factory
-uses the Mn-free NCKFMASHTO family; the Mn-bearing and KFMASH families below
-are available through their individual catalogues.
+``metabasite()`` defaults to ``"dio"`` and ``igneous()`` to ``"G25"``. The
+metapelite factory uses the Mn-free NCKFMASHTO family. The Mn-bearing and
+KFMASH families are available through their individual catalogues.
 
 Loading a catalogue
 -------------------

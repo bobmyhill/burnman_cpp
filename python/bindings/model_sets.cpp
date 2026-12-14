@@ -58,6 +58,12 @@ void bind_model_sets(py::module_ &m) {
   module.def(
       "igneous", &sets::igneous, py::arg("calibration") = "G25",
       "Matched G25 (hydrous) or W24 (dry) igneous models with dataset 6.36.");
+  module.def("slb2022", &sets::slb2022,
+             "The 22 calibrated HeFESTo SLB2022 solids for chromium-free, "
+             "all-ferrous bulk.");
+  module.def("slb2022_nonnegative_endmembers",
+             &sets::slb2022_nonnegative_endmembers,
+             "SLB2022 mantle solids with nonnegative endmember amounts.");
   module.def("slb2024", &sets::slb2024,
              "The 27 active HeFESTo SLB2024 solids, with ordinary solution "
              "models and metallic iron; no melts, fluids or unused lppv.");

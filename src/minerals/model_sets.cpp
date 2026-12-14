@@ -25,6 +25,15 @@ std::shared_ptr<Material> named(std::shared_ptr<Material> phase,
   phase->set_name(name);
   return phase;
 }
+ModelSet with_nonnegative_endmembers(ModelSet models) {
+  models.name += " (nonnegative endmembers)";
+  models.dataset += "_nonnegative_endmembers";
+  models.notes += " Endmember amounts are constrained to be nonnegative.";
+  for (const auto &phase : models.phases)
+    if (auto solution = std::dynamic_pointer_cast<Solution>(phase))
+      detail::with_nonnegative_endmembers(std::move(solution));
+  return models;
+}
 } // namespace
 
 ModelSet metapelite() {
@@ -161,6 +170,69 @@ ModelSet igneous(const std::string &calibration) {
   return models;
 }
 
+ModelSet slb2022() {
+  namespace slb = SLB_2022;
+  ModelSet models{
+      "SLB2022 mantle solids",
+      "010121",
+      "SLB_2022",
+      "https://github.com/stixrude/HeFESTo_parameters_010121/tree/"
+      "434131e427154f00ae827a76d5a6a3672a9f99a7/phase",
+      "https://doi.org/10.1093/gji/ggab394",
+      std::nullopt,
+      std::nullopt,
+      {named(slb::olivine(), "ol"),
+       named(slb::wadsleyite(), "wa"),
+       named(slb::ringwoodite(), "ri"),
+       named(slb::orthopyroxene(), "opx"),
+       named(slb::clinopyroxene(), "cpx"),
+       named(slb::c2c_pyroxene(), "hpcpx"),
+       named(slb::garnet(), "gt"),
+       named(slb::mg_fe_aluminous_spinel(), "sp"),
+       named(slb::plagioclase(), "pl"),
+       named(slb::ilmenite(), "ak"),
+       named(slb::ferropericlase(), "fp"),
+       named(slb::bridgmanite(), "bg"),
+       named(slb::post_perovskite(), "ppv"),
+       named(slb::calcium_ferrite_structured_phase(), "cf"),
+       named(slb::new_aluminous_phase(), "nal"),
+       named(slb::capv(), "capv"),
+       named(slb::neph(), "neph"),
+       named(slb::ky(), "ky"),
+       named(slb::qtz(), "q"),
+       named(slb::coes(), "coe"),
+       named(slb::st(), "st"),
+       named(slb::apbo(), "seif")},
+      "The 22 calibrated HeFESTo solids for chromium-free, all-ferrous bulk."};
+  models.phase_glossary = {{"ol", "Olivine"},
+                           {"wa", "Wadsleyite"},
+                           {"ri", "Ringwoodite"},
+                           {"opx", "Orthopyroxene"},
+                           {"cpx", "Clinopyroxene"},
+                           {"hpcpx", "High-pressure C2/c pyroxene"},
+                           {"gt", "Garnet / majorite"},
+                           {"sp", "Spinel"},
+                           {"pl", "Plagioclase"},
+                           {"ak", "Akimotoite / corundum solution"},
+                           {"fp", "Ferropericlase"},
+                           {"bg", "Bridgmanite"},
+                           {"ppv", "Post-perovskite"},
+                           {"cf", "Calcium-ferrite-structured solution"},
+                           {"nal", "New aluminous phase"},
+                           {"capv", "CaSiO3 perovskite"},
+                           {"neph", "Nepheline"},
+                           {"ky", "Kyanite"},
+                           {"q", "Quartz"},
+                           {"coe", "Coesite"},
+                           {"st", "Stishovite"},
+                           {"seif", "Seifertite"}};
+  return models;
+}
+
+ModelSet slb2022_nonnegative_endmembers() {
+  return with_nonnegative_endmembers(slb2022());
+}
+
 ModelSet slb2024() {
   namespace slb = SLB_2024;
   ModelSet models{
@@ -235,14 +307,7 @@ ModelSet slb2024() {
 }
 
 ModelSet slb2024_nonnegative_endmembers() {
-  auto models = slb2024();
-  models.name += " (nonnegative endmembers)";
-  models.dataset = "SLB_2024_nonnegative_endmembers";
-  models.notes += " Endmember amounts are constrained to be nonnegative.";
-  for (const auto &phase : models.phases)
-    if (auto solution = std::dynamic_pointer_cast<Solution>(phase))
-      detail::with_nonnegative_endmembers(std::move(solution));
-  return models;
+  return with_nonnegative_endmembers(slb2024());
 }
 
 ModelSet hhph2013() {

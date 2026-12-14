@@ -166,6 +166,34 @@ def test_slb_solution_selection(dataset, nonnegative):
     )
 
 
+def test_slb2022_model_sets_share_calibrated_inventory():
+    standard = minerals.model_sets.slb2022()
+    constrained = minerals.model_sets.slb2022_nonnegative_endmembers()
+    assert standard.dataset == "SLB_2022"
+    assert constrained.dataset == "SLB_2022_nonnegative_endmembers"
+    assert standard.version == constrained.version == "010121"
+
+    labels = (
+        "ol wa ri opx cpx hpcpx gt sp pl ak fp bg ppv cf nal capv neph ky q coe st seif"
+    ).split()
+    for models in (standard, constrained):
+        phases, metadata = minerals.load_dataset(models)
+        assert [phase.name for phase in phases] == labels
+        assert set(metadata["phase_glossary"]) == set(labels)
+        assert sum(isinstance(phase, bm.Solution) for phase in phases) == 15
+
+    for phase, bounded in zip(standard.phases, constrained.phases, strict=True):
+        if isinstance(phase, bm.Solution):
+            assert phase.endmember_names == bounded.endmember_names
+            assert phase.endmember_constraints is None
+            np.testing.assert_array_equal(
+                bounded.endmember_constraints, np.eye(phase.n_endmembers)
+            )
+    standard.phases[0].set_name("changed")
+    assert constrained.phases[0].name == "ol"
+    assert minerals.model_sets.slb2022().phases[0].name == "ol"
+
+
 @pytest.mark.parametrize(
     "dataset, name, entropy",
     [

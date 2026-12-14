@@ -40,6 +40,10 @@ ModelSet metabasite(const std::string &clinopyroxene = "dio");
 /// G25 (hydrous/subalkaline) or W24 (dry/alkaline) models with dataset 6.36.
 /// G25 includes its silicate-bearing aqueous fluid, with PS94 H2O.
 ModelSet igneous(const std::string &calibration = "G25");
+/// The 22 calibrated HeFESTo SLB2022 solids for chromium-free, ferrous bulk.
+ModelSet slb2022();
+/// The SLB2022 mantle solids with nonnegative endmember amounts.
+ModelSet slb2022_nonnegative_endmembers();
 /// The 27 active HeFESTo SLB2024 solids: 15 ordinary solution models and
 /// 12 pure phases. Includes metallic iron; excludes the unused lppv endmember.
 ModelSet slb2024();
