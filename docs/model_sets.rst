@@ -50,6 +50,12 @@ Inspect ``models.to_dict()`` for calibration, source, citation, fluid model and
 pressure guidance. Guidance does not override an individual equation of state's
 domain. Separate factory calls supply independent model objects.
 
+Both SLB2024 model sets count first-site Fe in the high-pressure magnetite
+endmember of calcium ferrite (``hmag``) and the magnetite endmember of spinel
+(``smag``) as ``Fex``, following HeFESTo's configurational entropy convention.
+``Fex`` distinguishes this population from the first-site ``Fe`` in ``fecf``
+and ``hc`` for mixing. Both labels refer to ferrous iron.
+
 ``metabasite()`` defaults to ``"dio"`` and ``igneous()`` to ``"G25"``. The
 metapelite factory uses the Mn-free NCKFMASHTO family. The Mn-bearing and
 KFMASH families are available through their individual catalogues.
@@ -143,6 +149,9 @@ Holland–Powell endmembers and solution families
 
 Mantle solids and solutions
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+SLB2011 plagioclase uses the Ca–Na mixing site and 26 kJ/mol interaction
+parameter from the HeFESTo ``inv251010`` calibration.
 
 .. list-table::
    :header-rows: 1

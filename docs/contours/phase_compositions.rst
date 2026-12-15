@@ -37,7 +37,9 @@ The same identifiers apply to olivine in :doc:`../tutorial`:
 ``Mg_A/(Mg_A+Fe_A)`` instead normalizes to Mg and Fe on that site.
 They coincide only if no other species occupies the site. Site names are
 model-specific: inspect ``phase.solution_model.site_names``. Metapelite garnet
-uses ``Mgx_A`` and ``Fex_A``; SLB2024 olivine and cf use ``Mg_A`` and ``Fe_A``.
+uses ``Mgx_A`` and ``Fex_A``. SLB2024 calcium ferrite and spinel split
+first-site ferrous iron between ``Fe_A`` and ``Fex_A``. For these phases, use
+``Mg_A/(Mg_A+Fe_A+Fex_A)`` to normalize Mg to Mg plus all ferrous iron on site A.
 
 .. figure:: ../_static/figures/site_composition_contours.png
    :alt: Three Mg occupancy contours on olivine site A in the coexistence field.

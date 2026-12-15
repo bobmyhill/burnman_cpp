@@ -380,8 +380,8 @@
   "reference": {
     "pressure_Pa": 122150000000.0,
     "entropy_J_K": 104.20676504976213,
-    "temperature_K": 808.7162740792097,
-    "enthalpy_J": 1220634.4760866298,
+    "temperature_K": 808.6953427593029,
+    "enthalpy_J": 1220634.2983114347,
     "restricted_enthalpy_J": 1220636.13759039
   }
 }
