@@ -32284,9 +32284,8 @@ std::shared_ptr<Solution> orthopyroxene() {
 }
 
 std::shared_ptr<Solution> plagioclase() {
-  types::PairedEndmemberList members = {
-      {endmember_541(), "[Ca][Al]2Si2O8"},
-      {endmember_542(), "[Na][Al1/2Si1/2]2Si2O8"}};
+  types::PairedEndmemberList members = {{endmember_541(), "[Ca]Al2Si2O8"},
+                                        {endmember_542(), "[Na]AlSi3O8"}};
   auto model = std::make_shared<solution_models::SymmetricRegularSolution>(
       members, Interactions{{26000.0}}, Interactions{{0.0}},
       Interactions{{0.0}});
@@ -33947,7 +33946,7 @@ std::shared_ptr<Solution> calcium_ferrite_structured_phase() {
   types::PairedEndmemberList members = {{endmember_645(), "[Mg][Al][Al]"},
                                         {endmember_620(), "[Fe][Al][Al]"},
                                         {endmember_654(), "[Na][Al][Si]"},
-                                        {endmember_637(), "[Fe][Fef][Fef]"},
+                                        {endmember_637(), "[Fex][Fef][Fef]"},
                                         {endmember_611(), "[Mg][Cr][Cr]"}};
   auto model = std::make_shared<solution_models::AsymmetricRegularSolution>(
       members, std::vector<double>{1.0, 1.0, 3.97647, 1.0, 1.0},
@@ -34222,7 +34221,7 @@ std::shared_ptr<Solution> ringwoodite() {
 std::shared_ptr<Solution> mg_fe_aluminous_spinel() {
   types::PairedEndmemberList members = {{endmember_664(), "[Mg][Al][Al]"},
                                         {endmember_632(), "[Fe][Al][Al]"},
-                                        {endmember_643(), "[Fe][Fef][Fef]"},
+                                        {endmember_643(), "[Fex][Fef][Fef]"},
                                         {endmember_660(), "[Mg][Cr][Cr]"}};
   auto model = std::make_shared<solution_models::SymmetricRegularSolution>(
       members,
