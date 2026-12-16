@@ -81,13 +81,10 @@ std::set<int> reaction_overtraces(const Result &result) {
   for (const auto &long_line : result.boundaries) {
     if (long_line.points.size() < 2 || long_line.start_node < 0 ||
         long_line.end_node < 0 || long_line.start_node == long_line.end_node ||
+        !nodes.count(long_line.start_node) ||
+        !nodes.count(long_line.end_node) ||
         long_line.reaction_kind != ReactionKind::replacement ||
         !valid_sides(long_line))
-      continue;
-    const auto start = nodes.find(long_line.start_node);
-    const auto end = nodes.find(long_line.end_node);
-    if ((start == nodes.end() || start->second->kind != "domain_edge") &&
-        (end == nodes.end() || end->second->kind != "domain_edge"))
       continue;
     std::vector<Eigen::Vector2d> long_points;
     for (const auto *first : incident[long_line.start_node]) {
@@ -478,6 +475,13 @@ std::size_t continue_boundary_past_coalescence(Result &result, Engine &engine) {
 }
 
 namespace {
+bool same_present_phases(const Engine &engine, const BoundaryPoint &first,
+                         const BoundaryPoint &second) {
+  const double tolerance = engine.settings.amount_tolerance;
+  return engine.canonical_ids(present_phase_ids(first.phases, tolerance)) ==
+         engine.canonical_ids(present_phase_ids(second.phases, tolerance));
+}
+
 // Proximity proposes duplicate junctions; their independently constrained
 // equilibria must agree at the native solver's accuracy before joining them.
 void join_duplicate_junctions(Result &result, Engine &engine) {
@@ -494,14 +498,20 @@ void join_duplicate_junctions(Result &result, Engine &engine) {
     return id;
   };
   auto compare = [&](const Node &a, const Node &z) {
-    if (a.kind != "junction" || z.kind != "junction" || a.pt_nullity != 0 ||
-        z.pt_nullity != 0 ||
+    if (a.kind != "junction" || z.kind != "junction" ||
         engine.canonical_ids(a.assemblage) !=
             engine.canonical_ids(z.assemblage) ||
         ((diagram_coordinates(a, result.section.type) -
           diagram_coordinates(z, result.section.type))
              .cwiseQuotient(range))
                 .norm() > engine.settings.node_tolerance)
+      return;
+    // A near-singular solvus junction can be recorded with the two solution
+    // copies interchanged. Still require independent, coincident roots below.
+    if ((a.pt_nullity != 0 || z.pt_nullity != 0) &&
+        (engine.direct_coordinates() ||
+         engine.canonical_ids(a.zero_phases) !=
+             engine.canonical_ids(z.zero_phases)))
       return;
     if (!checked.emplace(std::min(a.id, z.id), std::max(a.id, z.id)).second)
       return;
@@ -535,6 +545,9 @@ void join_duplicate_junctions(Result &result, Engine &engine) {
             !same_phase_compositions(left->phases, right->phases,
                                      engine.settings.composition_tolerance,
                                      engine.settings.amount_tolerance))
+          return false;
+        if (result.section.type == DiagramType::PT &&
+            !same_present_phases(engine, *left, *right))
           return false;
         return true;
       };
@@ -586,6 +599,48 @@ void join_duplicate_junctions(Result &result, Engine &engine) {
            });
   });
 }
+
+// A failed corrector can leave a short continuation past an independently
+// verified phase-entry junction. Check whether that entering phase already
+// lowers the energy at the unfinished end before trimming the continuation.
+bool metastable_overrun(Engine &engine, const Boundary &line, const Node &node,
+                        const BoundaryPoint &end,
+                        const Eigen::Vector2d &range) {
+  if (engine.direct_coordinates() || !engine.free_vectors.empty() ||
+      ((diagram_coordinates(end, engine.section.type) -
+        diagram_coordinates(node, engine.section.type))
+           .cwiseQuotient(range)
+           .norm() > 2. * engine.settings.node_tolerance))
+    return false;
+  auto present = engine.canonical_ids(line.assemblage);
+  auto event = engine.canonical_ids(node.assemblage);
+  std::vector<int> entering;
+  std::set_difference(event.begin(), event.end(), present.begin(),
+                      present.end(), std::back_inserter(entering));
+  if (entering.size() != 1 || event.size() != present.size() + 1)
+    return false;
+  try {
+    auto a = engine.make_at(line.assemblage, end.phases,
+                            diagram_coordinates(end, engine.section.type),
+                            Eigen::Vector2d(end.pressure, end.temperature));
+    const int base = entering.front() / engine.settings.max_phase_instances;
+    engine.set_pt(end.pressure, end.temperature);
+    const auto minima = engine.minima(base, engine.potentials(*a));
+    const auto &minimum = minima.front();
+    return minimum.affinity < -std::max(1.e-7, 10. * reaction_residual(*a)) &&
+           std::none_of(
+               end.phases.begin(), end.phases.end(),
+               [&](const PhaseState &phase) {
+                 return phase.candidate_index == base &&
+                        !engine.distinct_compositions(base, phase.composition,
+                                                      minimum.p, end.pressure,
+                                                      end.temperature);
+               });
+  } catch (const std::exception &) {
+    return false;
+  }
+}
+
 // Curved traces can pass a saved stable node between corrector points. Locate
 // it with an equilibrium solve before splitting; chord proximity is only a
 // search bound. Different zero constraints can describe one univariant curve.
@@ -626,9 +681,7 @@ std::set<int> split_at_stable_nodes(Result &result, Engine &engine) {
       for (const auto &node : result.nodes) {
         if (!active.count(node.id) || node.id == arc.start_node ||
             node.id == line.start_node || node.id == line.end_node ||
-            node.kind != "junction" ||
-            (node.pt_nullity != 0 && result.section.type != DiagramType::PT) ||
-            delta.squaredNorm() == 0.)
+            node.kind != "junction" || delta.squaredNorm() == 0.)
           continue;
         const auto event = engine.canonical_ids(node.assemblage);
         // A P-T invariant can span a latent S/V interval. Different zero
@@ -648,6 +701,12 @@ std::set<int> split_at_stable_nodes(Result &result, Engine &engine) {
               return zero / engine.settings.max_phase_instances ==
                      line.zero_phase / engine.settings.max_phase_instances;
             });
+        // At a solvus entry the intensive Jacobian can be nearly singular.
+        // Try the independent junction and boundary solves when the node
+        // contains a new phase and shares the boundary's zero constraint.
+        if (node.pt_nullity != 0 && result.section.type != DiagramType::PT &&
+            !(same_zero && event.size() > phases.size()))
+          continue;
         if ((!same_reaction && !same_zero) ||
             !std::includes(event.begin(), event.end(), phases.begin(),
                            phases.end()))
@@ -698,6 +757,9 @@ std::set<int> split_at_stable_nodes(Result &result, Engine &engine) {
                 delta.normalized().cwiseQuotient(range),
                 equilibrium_coordinate_tolerance(result.section.type, range));
             if (point &&
+                (result.section.type != DiagramType::PT ||
+                 line.reaction_kind != ReactionKind::phase_out ||
+                 same_present_phases(engine, *point, junction)) &&
                 same_phase_compositions(point->phases, junction.phases,
                                         engine.settings.composition_tolerance,
                                         engine.settings.amount_tolerance))
@@ -712,9 +774,13 @@ std::set<int> split_at_stable_nodes(Result &result, Engine &engine) {
           arc.termination =
               (arc.start_node == line.start_node ? back : "junction") +
               "; junction";
-          append();
-          if (result.section.type != DiagramType::PT || variance == 1)
-            changed.insert(arc.id);
+          if (arc.start_node >= 0 || !unfinished_boundary(back) ||
+              !metastable_overrun(engine, arc, *node, arc.points.front(),
+                                  range)) {
+            append();
+            if (result.section.type != DiagramType::PT || variance == 1)
+              changed.insert(arc.id);
+          }
           arc.start_node = node->id;
           arc.points = {std::move(*point)};
         } catch (const std::exception &) {
@@ -726,6 +792,13 @@ std::set<int> split_at_stable_nodes(Result &result, Engine &engine) {
     arc.termination = arc.start_node == line.start_node
                           ? line.termination
                           : "junction; " + boundary_statuses(line).second;
+    if (arc.start_node >= 0 && arc.start_node != line.start_node &&
+        arc.end_node < 0 &&
+        unfinished_boundary(boundary_statuses(line).second) &&
+        metastable_overrun(
+            engine, arc, result.nodes[static_cast<std::size_t>(arc.start_node)],
+            arc.points.back(), range))
+      continue;
     append();
     if (arc.start_node != line.start_node &&
         (result.section.type != DiagramType::PT || variance == 1))
@@ -958,12 +1031,16 @@ void repair_field_boundaries(
   // Verify suspect drawn loops locally. Correctors reuse the ordinary branch
   // validation; intersections themselves never create graph connections.
   std::set<int> curved;
+  const bool inverse =
+      !engine.direct_coordinates() && engine.free_vectors.empty();
   for (const auto &polygon : field_polygons(result).polygons) {
     if (has_composition_axis(result.section.type) || !polygon.is_provisional ||
-        (!polygon.phases.empty() && result.section.type != DiagramType::PT) ||
+        (!polygon.phases.empty() && result.section.type != DiagramType::PT &&
+         !inverse) ||
         polygon.has_open_boundary || polygon.outside_model_domain)
       continue;
-    if (result.section.type == DiagramType::PT && !polygon.phases.empty()) {
+    if ((result.section.type == DiagramType::PT || inverse) &&
+        !polygon.phases.empty()) {
       curved.insert(polygon.boundary_ids.begin(), polygon.boundary_ids.end());
       std::set<int> perimeter_nodes;
       for (int id : polygon.boundary_ids) {
@@ -976,8 +1053,10 @@ void repair_field_boundaries(
       // which is then omitted from the polygon's perimeter. Include reactions
       // joining its junctions when correcting the inconsistent drawing.
       for (const auto &line : result.boundaries)
-        if (perimeter_nodes.count(line.start_node) &&
-            perimeter_nodes.count(line.end_node))
+        if ((perimeter_nodes.count(line.start_node) &&
+             perimeter_nodes.count(line.end_node)) ||
+            (inverse && (perimeter_nodes.count(line.start_node) ||
+                         perimeter_nodes.count(line.end_node))))
           curved.insert(line.id);
     }
     if (polygon.boundary_ids.size() == 2) {
@@ -993,12 +1072,43 @@ void repair_field_boundaries(
       curved.insert(polygon.boundary_ids.begin(), polygon.boundary_ids.end());
     }
   }
+  if (inverse)
+    for (const auto &line : result.boundaries)
+      if (ambiguous_boundary(line) && line.points.size() == 2 &&
+          !lies_on_calculation_frame(line, result))
+        curved.insert(line.id);
   std::set<int> rejected;
-  for (auto &line : result.boundaries)
-    if (curved.count(line.id))
+  for (auto &line : result.boundaries) {
+    if (!curved.count(line.id))
+      continue;
+    if (inverse) {
+      // One bisection can leave a gap between stable portions of a folded
+      // reaction. Inspect the remaining long chords before retracing it.
+      const Eigen::Vector2d span(ranges[0][1] - ranges[0][0],
+                                 ranges[1][1] - ranges[1][0]);
+      const double step =
+          std::max(engine.settings.step / 8., engine.settings.min_step);
+      int added = 0;
+      for (std::size_t k = 1; k < line.points.size();) {
+        const auto a =
+            diagram_coordinates(line.points[k - 1], result.section.type);
+        const auto b = diagram_coordinates(line.points[k], result.section.type);
+        if ((b - a).cwiseQuotient(span).norm() <= step) {
+          ++k;
+        } else if (added >= engine.settings.max_trace_steps ||
+                   !refine(line, k)) {
+          rejected.insert(line.id);
+          ++k;
+        } else {
+          ++added;
+        }
+      }
+    } else {
       for (std::size_t k = line.points.size(); k-- > 1;)
         if (!refine(line, k))
           rejected.insert(line.id);
+    }
+  }
   for (const auto &polygon : field_polygons(result).polygons)
     if (polygon.is_provisional && !polygon.outside_model_domain)
       selected.insert(polygon.boundary_ids.begin(), polygon.boundary_ids.end());
@@ -1060,17 +1170,35 @@ std::size_t remove_metastable_parallel_lines(Result &result, Engine &engine) {
             engine, line, line.points[k - 1].phases, target,
             tangent.normalized().cwiseQuotient(range), range * lengths.back(),
             engine.direct_coordinates() ? 1. : 1.e-4, false);
-        // Competing arcs already share verified endpoints. Resolve small
-        // solvus affinities against the alternative stable arc, even when
-        // both lie inside the ordinary phase-discovery affinity tolerance.
-        const double tolerance =
-            engine.direct_coordinates()
-                ? engine.settings.affinity_tolerance
-                : std::min(engine.settings.affinity_tolerance, 1.e-5);
         if (!point) {
           verified = false;
-        } else if (point->minimum_affinity < -tolerance)
+        } else if (point->minimum_affinity <
+                   -engine.settings.affinity_tolerance) {
           return Stability::metastable;
+        } else if (!engine.direct_coordinates() &&
+                   point->minimum_affinity < -1.e-5) {
+          // At the tighter inverse-section tolerance, a minimum in an
+          // existing solution basin can come from a frozen trace site.
+          // Only a new phase or a distinct solution basin rules out the arc.
+          auto assembly = engine.make_at(
+              line.assemblage, point->phases,
+              diagram_coordinates(*point, result.section.type),
+              Eigen::Vector2d(point->pressure, point->temperature));
+          std::vector<Minimum> minima;
+          engine.stability(*assembly, &minima);
+          for (std::size_t i = 0; i < minima.size(); ++i)
+            if (minima[i].affinity < -1.e-5 &&
+                std::none_of(
+                    point->phases.begin(), point->phases.end(),
+                    [&](const PhaseState &phase) {
+                      return phase.candidate_index == static_cast<int>(i) &&
+                             !engine.distinct_compositions(
+                                 phase.candidate_index, phase.composition,
+                                 minima[i].p, point->pressure,
+                                 point->temperature);
+                    }))
+              return Stability::metastable;
+        }
       } catch (const std::exception &) {
         verified = false;
       }

@@ -144,8 +144,13 @@ void verify_field_perimeters(Result &result, Engine &engine,
       for (int id : perimeter)
         reactions.insert(lines.at(id));
       const auto graph = reaction_perimeter(result, reactions, polygon.phases);
-      if (!graph.error.empty())
+      if (!graph.error.empty()) {
+        // The polygon can already have a complete perimeter closed by the
+        // calculation frame. This certificate checks loops of reactions.
+        if (polygon.has_closed_reaction_ring)
+          continue;
         throw std::runtime_error(graph.error);
+      }
       for (const auto *line : reactions)
         for (int end : {0, 1}) {
           const int node = end ? line->end_node : line->start_node;

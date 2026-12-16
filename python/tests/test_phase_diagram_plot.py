@@ -575,6 +575,36 @@ def test_univariant_duplicates_do_not_erase_finite_or_distinct_branches(
     check_joined_edges(geometry)
 
 
+def test_coincident_reactions_keep_their_outer_field_labels():
+    points = [(0.5, t) for t in (0.0, 0.5, 1.0)]
+    phase_out = dict(
+        id=0,
+        start_node=0,
+        end_node=1,
+        zero_phase=3,
+        assemblage=[0, 3],
+        reaction_kind="phase_out",
+        **line(points, [0], [0, 3]),
+    )
+    replacement = dict(
+        id=1,
+        start_node=0,
+        end_node=1,
+        zero_phase=6,
+        assemblage=[0, 3, 6],
+        reaction_kind="replacement",
+        **line(points, [0, 3], [0, 6]),
+    )
+    data = diagram([phase_out, replacement])
+    data["nodes"] = [
+        dict(id=i, pressure=0.5, temperature=float(i), kind="domain_edge")
+        for i in range(2)
+    ]
+    geometry = bm.phase_diagram_field_polygons(data)
+    assert not geometry.diagnostics
+    assert {tuple(p.phases) for p in geometry.polygons} == {(0,), (0, 6)}
+
+
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize("native", [False, True])
 def test_parallel_curved_arcs_follow_their_neighbouring_assemblages(reverse, native):
@@ -1293,6 +1323,48 @@ def test_closed_thin_field_survives_without_intersection_snapping():
     assert field.area == pytest.approx(0.3 * width, rel=1.0e-6)
     assert not field.has_open_boundary
     assert sum(p.area for p in geometry.polygons) == pytest.approx(1.0)
+
+
+def test_nearby_frame_phase_outs_keep_distinct_endpoints():
+    width = 2.0e-9
+    assemblage = [0, 3, 6]
+    failed = dict(
+        sample(0.3 + width / 2, 0.5, []), success=False, is_field_verification=True
+    )
+    data = diagram([], [failed])
+    for boundary_id, (pressure, zero_phase, left, right) in enumerate(
+        [(0.3, 3, [0, 6], assemblage), (0.3 + width, 6, assemblage, [0, 3])]
+    ):
+        points = [(pressure, 0.0), (pressure, 1.0)]
+        first_node = len(data["nodes"])
+        for p, t in points:
+            data["nodes"].append(
+                dict(
+                    id=len(data["nodes"]),
+                    pressure=p,
+                    temperature=t,
+                    kind="domain_edge",
+                    assemblage=assemblage,
+                    zero_phases=[zero_phase],
+                )
+            )
+        data["boundaries"].append(
+            dict(
+                line(points, left, right),
+                id=boundary_id,
+                start_node=first_node,
+                end_node=first_node + 1,
+                assemblage=assemblage,
+                zero_phase=zero_phase,
+                reaction_kind="phase_out",
+            )
+        )
+    geometry = bm.phase_diagram_field_polygons(data)
+    assert not geometry.diagnostics
+    field = next(p for p in geometry.polygons if p.phases == assemblage)
+    assert field.area == pytest.approx(width, rel=1.0e-7, abs=0.0)
+    assert field.has_closed_reaction_ring and field.has_unresolved_interior
+    assert not field.has_open_boundary and not field.is_provisional
 
 
 @pytest.mark.parametrize("reverse", [False, True])

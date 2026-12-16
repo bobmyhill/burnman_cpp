@@ -176,11 +176,22 @@ Eigen::VectorXd field_response(const Engine &engine, const Assemblage &a,
   j *= scales.asDiagonal();
   Eigen::VectorXd rhs = Eigen::VectorXd::Zero(j.rows());
   rhs.head(2) = normal;
-  for (Eigen::Index row = 0; row < j.rows(); ++row) {
-    double norm = j.row(row).norm();
-    if (norm > 0.) {
-      j.row(row) /= norm;
-      rhs[row] /= norm;
+  // Balance the response equations as well as the continuation Jacobian.
+  // Trace sites can otherwise hide the amount or pressure response of a field.
+  for (int iteration = 0; iteration < 16; ++iteration) {
+    for (Eigen::Index row = 0; row < j.rows(); ++row) {
+      const double norm = j.row(row).stableNorm();
+      if (norm > 0.) {
+        j.row(row) /= norm;
+        rhs[row] /= norm;
+      }
+    }
+    for (Eigen::Index col = 0; col < j.cols(); ++col) {
+      const double norm = j.col(col).stableNorm();
+      if (norm > 0.) {
+        j.col(col) /= norm;
+        scales[col] /= norm;
+      }
     }
   }
   Eigen::JacobiSVD<Eigen::MatrixXd> svd(j, Eigen::ComputeThinU |
@@ -244,15 +255,13 @@ int phase_entry_side(Engine &engine, Assemblage &a, const std::vector<int> &ids,
   for (const auto &state : states)
     if (state.id != zero && state.amount > total * 1.e-10)
       absent.push_back(state.id);
-  // In P-T, a mass-conserving exchange of the coexisting compositions has
-  // no finite full-assemblage field. Roundoff in a nearly critical Jacobian
-  // can otherwise produce an apparently invertible normal response and
-  // misidentify this solution replacement as phase appearance. Other
-  // sections can give a finite area to a latent reaction extent.
-  if (engine.section.type == DiagramType::PT) {
+  // In P-T, dependent phase amounts imply an exchange along the reaction.
+  // Use numerical rank so nearly dependent amounts can still define a thin
+  // field when the normal response or the absent branch verifies its side.
+  const bool pt = engine.section.type == DiagramType::PT;
+  if (pt) {
     const auto formulae = engine.phase_formulae(ids, states);
     Eigen::FullPivLU<Eigen::MatrixXd> rank(formulae);
-    rank.setThreshold(1.e-9);
     if (rank.rank() < formulae.rows())
       return 0;
   }
@@ -275,7 +284,7 @@ int phase_entry_side(Engine &engine, Assemblage &a, const std::vector<int> &ids,
         return 0;
   }
   full_side = response_sign;
-  if (!response_sign) {
+  if (!response_sign && !pt) {
     // An arbitrarily thin regular field can have an ill-conditioned full
     // response while its absent branch remains regular. Dependent phase
     // amounts instead need the compound-reaction limiting states below.
@@ -587,14 +596,29 @@ boundary_sides(Engine &engine, Assemblage &a, const std::vector<int> &ids,
           Eigen::Vector2d(a.get_pressure(), a.get_temperature()));
       auto &state = (*limiting_states)[static_cast<std::size_t>(
           slope > 0. ? 1 - end : end)];
-      engine.record_coordinates(state, *limit);
-      state.phases = engine.snapshot(*limit, present);
-      state.gibbs = limit->get_n_moles() * limit->get_molar_gibbs();
-      state.mass_balance_error = engine.mass_error(*limit);
-      state.equilibrium_error = reaction_residual(*limit);
-      state.success =
-          state.mass_balance_error <= engine.settings.mass_balance_tolerance &&
-          state.equilibrium_error <= engine.settings.affinity_tolerance * .1;
+      state = limiting_state(engine, *limit, present);
+      if (state.mass_balance_error >
+          engine.settings.mass_balance_tolerance * .01) {
+        // An approximately null reaction can shift the bulk along its extent.
+        // Correct the limiting assemblage at the original P,T.
+        auto fixed = constraints(
+            std::make_unique<PressureConstraint>(a.get_pressure()),
+            std::make_unique<TemperatureConstraint>(a.get_temperature()));
+        try {
+          if (engine.solve(*limit, fixed).success &&
+              engine.locally_stable(*limit)) {
+            auto refined = limiting_state(engine, *limit, present);
+            if (refined.success &&
+                refined.mass_balance_error < state.mass_balance_error &&
+                present_phase_ids(refined.phases, 1.e-10) == present &&
+                same_solution_branches(engine, state.phases, refined.phases,
+                                       a.get_pressure(), a.get_temperature()))
+              state = std::move(refined);
+          }
+        } catch (const std::exception &) {
+          // Retain the original limit for validation if correction fails.
+        }
+      }
       state.message =
           "Equilibrium reaction limiting assemblage on the boundary";
       if (!state.success)

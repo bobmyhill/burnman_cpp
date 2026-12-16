@@ -194,9 +194,11 @@ std::set<std::vector<int>> boundary_assemblages(const Boundary &line,
   return choices;
 }
 
-ReactionPerimeter reaction_perimeter(const Result &result,
-                                     const std::set<const Boundary *> &lines,
-                                     const std::vector<int> &phases) {
+ReactionPerimeter
+reaction_perimeter(const Result &result,
+                   const std::set<const Boundary *> &lines,
+                   const std::vector<int> &phases,
+                   const std::vector<std::pair<int, int>> &frame_connections) {
   if (lines.empty())
     return {{}, "Incomplete or incompatible reaction perimeter"};
   std::map<int, const Node *> nodes;
@@ -223,6 +225,13 @@ ReactionPerimeter reaction_perimeter(const Result &result,
     }
     neighbours[line->start_node].push_back(line->end_node);
     neighbours[line->end_node].push_back(line->start_node);
+  }
+  for (const auto &[first, second] : frame_connections) {
+    if (first == second || !neighbours.count(first) ||
+        !neighbours.count(second))
+      return {{}, "Frame connection does not join two reaction endpoints"};
+    neighbours.at(first).push_back(second);
+    neighbours.at(second).push_back(first);
   }
   std::set<int> reached;
   std::vector<int> pending{neighbours.begin()->first};

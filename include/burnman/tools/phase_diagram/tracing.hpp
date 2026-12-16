@@ -15,6 +15,7 @@
 #include "burnman/tools/phase_diagram/refinement.hpp"
 #include "burnman/tools/phase_diagram/stability.hpp"
 #include <deque>
+#include <limits>
 #include <map>
 #include <set>
 
@@ -35,6 +36,7 @@ class Tracer {
     int bridge_node = -1;
     // Retain the physical state even when P/T are not selected diagram axes.
     std::optional<Eigen::Vector2d> physical = std::nullopt;
+    double step_limit = std::numeric_limits<double>::infinity();
   };
 
   Engine engine;
@@ -77,6 +79,8 @@ class Tracer {
                           int *coordinate_rank = nullptr);
   BoundaryPoint point(const Assemblage &a, const std::vector<int> &ids,
                       const EquilibriumSolve &solve, double affinity);
+  bool verify_inverse_step(const BoundaryPoint &start, const BoundaryPoint &end,
+                           int zero);
   // A stationary solution composition can be a saddle even when its affinity
   // lies inside the discovery tolerance. Check local stability in every
   // section; competing-phase affinity is checked separately.
@@ -114,7 +118,7 @@ class Tracer {
   int node(Assemblage &a, const std::vector<int> &ids,
            const std::vector<int> &zero, const std::string &kind,
            const Eigen::MatrixXd *jacobian = nullptr);
-  void separate_junctions();
+  void separate_junctions(bool latent_only = false);
   // Fix the projection of the composition difference instead of P or T. This
   // excludes the trivial identical-copy root at a solvus and remains useful
   // when the P,T projection of the equilibrium null space loses rank.
@@ -144,7 +148,8 @@ class Tracer {
                const PhaseStates &previous_phases,
                const Eigen::Vector2d &previous, double maximum_distance,
                double &accepted_affinity, EquilibriumSolve *solution = nullptr,
-               const Eigen::Vector2d &direction = Eigen::Vector2d::Zero());
+               const Eigen::Vector2d &direction = Eigen::Vector2d::Zero(),
+               const BoundaryPoint *start = nullptr);
   // Bracket phase entry on the already verified boundary before adding the
   // new zero-amount phase. A direct double-zero Newton solve can otherwise
   // jump across a nearby event, or leave the EOS domain while the entering
@@ -164,7 +169,7 @@ class Tracer {
       const Eigen::Vector2d &where, const Eigen::Vector2d &normal,
       EquilibriumSolve &solved, double &accepted_affinity,
       std::vector<Minimum> *minima = nullptr, double face_tolerance = 1.e-7,
-      int second_zero = -1);
+      int second_zero = -1, bool preserve_composition = true);
   // Follow one reaction direction with predictor-corrector equilibrium solves.
   // Phase entry/exit, a critical point or a domain edge can terminate the
   // branch. Return accepted points after the seed, including a solved endpoint
@@ -172,7 +177,8 @@ class Tracer {
   std::vector<BoundaryPoint> follow(std::shared_ptr<Assemblage> a,
                                     const Seed &seed, EquilibriumSolve solve,
                                     Eigen::VectorXd direction, int &end_node,
-                                    std::string &termination);
+                                    std::string &termination,
+                                    bool recovering = false);
   // Identify the stable assemblage on each side of a solved reaction segment.
   // Use the local equilibrium response; closed-loop perimeter constraints
   // provide missing neighbours when the reaction is degenerate.
@@ -233,6 +239,8 @@ class Tracer {
   // Correct perimeter intersections with a fixed-coordinate section.
   std::vector<FieldCut> correct_field_section(const FieldPolygon &,
                                               Eigen::Index axis, double slice);
+  void insert_field_cuts(std::vector<FieldCut>, Eigen::Index axis);
+  void align_field_perimeter(const FieldPolygon &, Eigen::Index axis);
   // Verify known assemblages, correcting drawing sections when necessary.
   void verify_field_interiors();
   void repair_field_perimeters();

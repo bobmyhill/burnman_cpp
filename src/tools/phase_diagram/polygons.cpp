@@ -375,8 +375,10 @@ class PolygonBuilder {
   std::map<int, Index> nodes;
   std::set<int> active;
   std::set<Index> complete_critical, endpoints, stable_endpoints;
+  std::map<Index, const Node *> phase_endpoints;
   std::vector<Edge> edges;
   std::map<std::pair<Index, Index>, Index> edge_index;
+  std::set<std::pair<Index, Index>> frame_arcs;
   std::vector<std::vector<Point>> excluded;
   std::vector<std::vector<Index>> outgoing;
   std::vector<Face> faces;
@@ -445,8 +447,17 @@ class PolygonBuilder {
     active = detail::active_boundary_nodes(result);
     for (const auto &node : result.nodes)
       if (active.count(node.id)) {
-        Index vertex = vertices.insert(coordinate(node));
+        const bool phase_endpoint =
+            result.section.type == DiagramType::PT &&
+            !node.assemblage.empty() && !node.zero_phases.empty() &&
+            (node.kind == "junction" || node.kind == "domain_edge");
+        // The tracer has already identified these reaction endpoints.
+        // Preserve distinct node IDs when their drawing coordinates are close.
+        Index vertex = phase_endpoint ? vertices.endpoint(coordinate(node))
+                                      : vertices.insert(coordinate(node));
         nodes.emplace(node.id, vertex);
+        if (phase_endpoint)
+          phase_endpoints.emplace(vertex, &node);
         if (node.is_verified_critical_endpoint &&
             node.kind == "critical_point" &&
             result.section.type == DiagramType::PT)
@@ -466,7 +477,10 @@ class PolygonBuilder {
     for (Index i = 1; i < path.size(); ++i)
       length +=
           (vertices.points[path[i]] - vertices.points[path[i - 1]]).norm();
-    if (length <= tolerance)
+    const bool connects_endpoints = path.front() != path.back() &&
+                                    phase_endpoints.count(path.front()) &&
+                                    phase_endpoints.count(path.back());
+    if (length == 0. || (length <= tolerance && !connects_endpoints))
       return;
     const bool frame = domain_side != 0;
     // Repeated records of the same complete arc are one graph edge. This
@@ -493,12 +507,14 @@ class PolygonBuilder {
       const bool univariant = same_reaction &&
                               detail::univariant_reaction(*source, result) &&
                               detail::univariant_reaction(*old.source, result);
-      bool same_branch =
+      const auto &opposite_labels = edges[candidate ^ 1].labels;
+      const bool same_neighbours =
+          old.labels.size() == 1 && old.labels.count(left) &&
+          opposite_labels.size() == 1 && opposite_labels.count(right);
+      const bool same_branch =
           same_reaction &&
           (source->zero_phase >= 0 &&
-           source->zero_phase == old.source->zero_phase &&
-           old.labels == std::set<Phases>{left} &&
-           edges[candidate ^ 1].labels == std::set<Phases>{right});
+           source->zero_phase == old.source->zero_phase && same_neighbours);
       // Distinct regular phase-out conditions can enclose a finite field
       // below drawing accuracy. Their thermodynamic variance distinguishes
       // them from alternate limiting records of one univariant reaction.
@@ -512,8 +528,16 @@ class PolygonBuilder {
             (canonical_assemblage(source->assemblage) == left ||
              canonical_assemblage(source->assemblage) == right) &&
             (old.labels.count(canonical_assemblage(old.source->assemblage)) ||
-             edges[candidate ^ 1].labels.count(
+             opposite_labels.count(
                  canonical_assemblage(old.source->assemblage)))));
+      // Coincident chords can bound a field whose width is below drawing
+      // accuracy. Keep independently labelled reactions on either side.
+      const bool different_neighbours =
+          result.section.type == DiagramType::PT && !same_reaction && source &&
+          old.source && source->reaction_kind != ReactionKind::unknown &&
+          old.source->reaction_kind != ReactionKind::unknown && !left.empty() &&
+          !right.empty() && !old.labels.empty() && !opposite_labels.empty() &&
+          !same_neighbours;
       auto follows = [&](const Ring &a, const Ring &b, double allowance) {
         return detail::follows_polyline(
             a, b, [&](Index vertex) { return vertices.points[vertex]; },
@@ -523,7 +547,8 @@ class PolygonBuilder {
           (univariant &&
            follows(path, old.path, result.settings.node_tolerance) &&
            follows(old.path, path, result.settings.node_tolerance)) ||
-          (!separate_phase_outs && follows(path, old.path, tolerance) &&
+          (!separate_phase_outs && !different_neighbours &&
+           follows(path, old.path, tolerance) &&
            follows(old.path, path, tolerance))) {
         if (!left.empty())
           old.labels.insert(left);
@@ -699,8 +724,19 @@ class PolygonBuilder {
               continue;
             const Point p = vertices.points[vertex];
             double along = (p - a).dot(delta) / delta.squaredNorm();
-            if (along > 0. && along <= 1. &&
-                segment_distance(p, a, b) <= tolerance)
+            if (along <= 0. || along > 1.)
+              continue;
+            const Point offset = p - a - along * delta;
+            // The drawing tolerance can span distinct P-T reactions. Native
+            // traces have already been split at thermodynamically solved
+            // junctions, so only match a saved chord within the solve accuracy.
+            const bool solved_pt =
+                result.section.type == DiagramType::PT && !node.kind.empty() &&
+                node.gibbs_variance >= 0 && node.pt_nullity >= 0;
+            if (solved_pt ? (offset.cwiseAbs().cwiseProduct(scale).array() <=
+                             detail::equilibrium_pt_tolerance().array())
+                                .all()
+                          : offset.norm() <= tolerance)
               cuts.emplace_back(along, vertex);
           }
         std::sort(cuts.begin(), cuts.end());
@@ -783,6 +819,7 @@ class PolygonBuilder {
               p[1 - fixed] < std::max(a, b) - tolerance)
             labels.insert(sample_labels[j]);
         }
+        frame_arcs.emplace(ordered[i - 1], ordered[i]);
         add_edge({ordered[i - 1], ordered[i]},
                  labels.size() == 1 ? *labels.begin() : Phases{}, {}, false,
                  false, false, nullptr, 1);
@@ -1045,10 +1082,24 @@ class PolygonBuilder {
     if (face.dangling || !face.holes.empty() || phases.empty() ||
         observations.empty())
       return false;
-    for (Index edge : perimeter_edges)
-      if (!edges[edge].phase_boundary || edges[edge].observations.empty() ||
-          perimeter_edges.count(edge ^ 1))
+    std::vector<std::pair<int, int>> frame_connections;
+    for (Index index : perimeter_edges) {
+      const auto &edge = edges[index];
+      if (perimeter_edges.count(index ^ 1))
         return false;
+      if (edge.phase_boundary && !edge.observations.empty())
+        continue;
+      // A frame segment can connect distinct reaction endpoints. Its position
+      // and both phase relations are already fixed by the traced perimeter.
+      auto first = phase_endpoints.find(edge.from),
+           second = phase_endpoints.find(edge.to);
+      if (!frame_arcs.count({edge.from, edge.to}) ||
+          first == phase_endpoints.end() || second == phase_endpoints.end() ||
+          first->second->kind != "domain_edge" ||
+          second->second->kind != "domain_edge")
+        return false;
+      frame_connections.emplace_back(first->second->id, second->second->id);
+    }
     if (observations.size() == 1) {
       const auto *line = *observations.begin();
       if (line->points.size() >= 3 &&
@@ -1060,7 +1111,8 @@ class PolygonBuilder {
     for (const auto *line : observations)
       if (!nodes.count(line->start_node) || !nodes.count(line->end_node))
         return false;
-    return detail::reaction_perimeter(result, observations, phases)
+    return detail::reaction_perimeter(result, observations, phases,
+                                      frame_connections)
         .error.empty();
   }
   bool ring_crosses_other_lines(const std::set<const Boundary *> &observations,
@@ -1366,9 +1418,8 @@ class PolygonBuilder {
           polygon.has_verified_reaction_perimeter = certificate.success;
           rejected_perimeter = rejected_perimeter || !certificate.success;
         }
-      // A closed drawing polygon alone is insufficient: all its arcs must be
-      // known reactions compatible with this assemblage, and their saved
-      // endpoints must form one connected cycle through common vertices.
+      // Require compatible reactions in a connected cycle through saved
+      // vertices, including any closing segments on the calculation frame.
       polygon.has_closed_reaction_ring =
           !inconsistent && !unresolved_overlap && !rejected_perimeter &&
           closed_reaction_ring(face, polygon.phases, observations,

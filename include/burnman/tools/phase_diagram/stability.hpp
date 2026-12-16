@@ -174,10 +174,12 @@ struct Engine {
   /// Minimise one phase's tangent-plane affinity from a composition estimate.
   /// Elemental chemical potentials supply the reference plane.
   Minimum minimize_phase(const Phase &, const Eigen::VectorXd &,
-                         const Eigen::VectorXd &);
+                         const Eigen::VectorXd &, bool derivative_free);
   /// Best found affinity/composition for one candidate, using multiple starts.
   Minimum minimize(int, const Eigen::VectorXd &,
                    const Eigen::VectorXd &start = Eigen::VectorXd());
+  Minimum minimize(int, const Eigen::VectorXd &, const Eigen::VectorXd &,
+                   bool derivative_free);
   /// Distinct composition minima for one candidate, allowing solvus branches.
   std::vector<Minimum> minima(int, const Eigen::VectorXd &,
                               const Eigen::VectorXd &start = Eigen::VectorXd());

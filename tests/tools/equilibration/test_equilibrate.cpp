@@ -48,6 +48,10 @@ TEST_CASE_METHOD(PartitioningAssemblageFixture, "equilibrate implementation",
       CHECK(solve.F_norm < 1.0e-7);
       CHECK(solve.x(0) == pressures(static_cast<Eigen::Index>(i)));
       CHECK(solve.x(1) == temperatures(static_cast<Eigen::Index>(j)));
+      for (const auto &trial : solve.iteration_history->x) {
+        CHECK(trial(0) == solve.x(0));
+        CHECK(trial(1) == solve.x(1));
+      }
       const double mg =
           equilibrium_mg_fraction(temperatures(static_cast<Eigen::Index>(j)));
       CHECK_THAT(solve.x(2), WithinAbs(0.5, 1.0e-9));
