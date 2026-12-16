@@ -186,6 +186,35 @@ equilibrate(const types::FormulaMap &composition, Assemblage &assemblage,
           equality_constraints[i][constraint_indices[i]]->clone());
     }
 
+    // Evaluate every Newton trial at the prescribed coordinates. A tiny
+    // drift in P or T can cross an equation-of-state limit at the target.
+    Eigen::Matrix<Eigen::Index, 2, 1> fixed_rows(-1, -1);
+    auto fix_coordinate = [&](Eigen::Index axis, Eigen::Index row,
+                              double value) {
+      if (fixed_rows[axis] == -1) {
+        fixed_rows[axis] = row;
+        parameter_vector[axis] = value;
+      } else
+        // Let Newton report a redundant or conflicting constraint.
+        fixed_rows[axis] = -2;
+    };
+    for (std::size_t i = 0; i < problem_constraints.size(); ++i) {
+      const auto *constraint = problem_constraints[i].get();
+      if (const auto *p = dynamic_cast<const PressureConstraint *>(constraint))
+        fix_coordinate(0, static_cast<Eigen::Index>(i), p->get_value());
+      else if (const auto *t =
+                   dynamic_cast<const TemperatureConstraint *>(constraint))
+        fix_coordinate(1, static_cast<Eigen::Index>(i), t->get_value());
+    }
+    const Eigen::VectorXd scaled_start = parameter_vector.cwiseQuotient(scales);
+    auto physical_parameters = [&](const Eigen::VectorXd &y) {
+      Eigen::VectorXd x = y.cwiseProduct(scales);
+      for (Eigen::Index axis = 0; axis < 2; ++axis)
+        if (fixed_rows[axis] >= 0)
+          x[axis] = parameter_vector[axis];
+      return x;
+    };
+
     // Fixed row weights keep the root unchanged while making constraint walks
     // compare mass balance, reaction and imposed conditions in comparable
     // units.
@@ -245,42 +274,41 @@ equilibrate(const types::FormulaMap &composition, Assemblage &assemblage,
     optim::roots::DampedNewtonSolver solver(solver_settings);
     // Note - mutates assemblage object (might need to clone before)
     optim::roots::DampedNewtonResult sol = solver.solve(
-        parameter_vector.cwiseQuotient(scales),
+        scaled_start,
         [&](const Eigen::VectorXd &y) -> Eigen::VectorXd {
-          return weights.cwiseProduct(F(y.cwiseProduct(scales), assemblage,
-                                        problem_constraints,
-                                        prm.reduced_composition_vector,
-                                        prm.reduced_free_composition_vectors));
+          Eigen::VectorXd residual =
+              F(physical_parameters(y), assemblage, problem_constraints,
+                prm.reduced_composition_vector,
+                prm.reduced_free_composition_vectors);
+          for (Eigen::Index axis = 0; axis < 2; ++axis)
+            if (fixed_rows[axis] >= 0)
+              residual[fixed_rows[axis]] =
+                  (y[axis] - scaled_start[axis]) * scales[axis];
+          return weights.cwiseProduct(residual);
         },
         [&](const Eigen::VectorXd &y) -> Eigen::MatrixXd {
-          return weights.asDiagonal() *
-                 J(y.cwiseProduct(scales), assemblage, problem_constraints,
-                   prm.reduced_free_composition_vectors) *
-                 scales.asDiagonal();
+          Eigen::MatrixXd jacobian =
+              J(physical_parameters(y), assemblage, problem_constraints,
+                prm.reduced_free_composition_vectors);
+          for (Eigen::Index axis = 0; axis < 2; ++axis)
+            if (fixed_rows[axis] >= 0) {
+              jacobian.col(axis).setZero();
+              jacobian(fixed_rows[axis], axis) = 1.;
+            }
+          return weights.asDiagonal() * jacobian * scales.asDiagonal();
         },
         {prm.constraint_matrix * scales.asDiagonal(), prm.constraint_vector});
-    sol.x = sol.x.cwiseProduct(scales).eval();
-    // Preserve exactly prescribed coordinates after the floating-point unit
-    // conversion (e.g. 1001 K / 1000 * 1000 need not equal 1001 K).
-    if (sol.success) {
-      for (const auto &constraint : problem_constraints) {
-        if (const auto *p =
-                dynamic_cast<const PressureConstraint *>(constraint.get()))
-          sol.x[0] = p->get_value();
-        else if (const auto *t = dynamic_cast<const TemperatureConstraint *>(
-                     constraint.get()))
-          sol.x[1] = t->get_value();
-      }
-    }
+    sol.x = physical_parameters(sol.x);
     sol.F =
         F(sol.x, assemblage, problem_constraints,
           prm.reduced_composition_vector, prm.reduced_free_composition_vectors);
+    // Predictors also need the derivatives along the prescribed coordinates.
     sol.J = J(sol.x, assemblage, problem_constraints,
               prm.reduced_free_composition_vectors);
     sol.F_norm = sol.F.norm();
     if (sol.iteration_history) {
       for (auto &x : sol.iteration_history->x)
-        x = x.cwiseProduct(scales).eval();
+        x = physical_parameters(x);
       for (auto &f : sol.iteration_history->F)
         f = f.cwiseQuotient(weights).eval();
     }

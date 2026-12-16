@@ -236,10 +236,11 @@ struct ReactionPerimeter {
   std::string error;
 };
 /// Check reaction-permitted assemblages, common vertices and one connected
-/// cycle. Callers check geometry; no equilibria are solved.
-ReactionPerimeter reaction_perimeter(const Result &,
-                                     const std::set<const Boundary *> &,
-                                     const std::vector<int> &phases);
+/// cycle. Callers supply any verified frame connections and check geometry.
+ReactionPerimeter reaction_perimeter(
+    const Result &, const std::set<const Boundary *> &,
+    const std::vector<int> &phases,
+    const std::vector<std::pair<int, int>> &frame_connections = {});
 
 /// Smallest endmember-composition distance between copies of one solution.
 /// Infinity means there is no same-model pair; a small value suggests copies

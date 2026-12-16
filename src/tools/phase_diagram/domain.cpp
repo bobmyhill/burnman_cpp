@@ -374,6 +374,10 @@ void join_frame_limits(Result &result, Engine &engine) {
       id = -1;
       for (auto &previous : result.nodes)
         if (previous.kind == "domain_edge" &&
+            (result.section.type != DiagramType::PT ||
+             (previous.zero_phases == std::vector<int>{line.zero_phase} &&
+              engine.canonical_ids(previous.assemblage) ==
+                  engine.canonical_ids(line.assemblage))) &&
             (normalise(previous) - u).norm() < 1.e-10) {
           id = previous.id;
           break;

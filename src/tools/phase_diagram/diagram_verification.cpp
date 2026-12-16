@@ -75,12 +75,10 @@ bool terminal_critical(Engine &engine, const Result &result, const Node &node,
     return false;
   ids.erase(absent);
   auto a = engine.make_assemblage(ids, states, node.pressure, node.temperature);
-  // Gibbs variance includes chemical degrees of freedom. It need not equal
-  // the two plotted thermodynamic directions: basalt phase-out critical
-  // endpoints can have variance three or five. The critical equations and
-  // stability certificate below determine whether the endpoint is genuine.
+  // Gibbs variance includes chemical degrees of freedom. Check it against
+  // the saved assemblage, then verify criticality and the adjoining reaction.
   if (field_variance(*a, line.assemblage.size()) != node.gibbs_variance ||
-      (replacement ? node.gibbs_variance != 1 : node.gibbs_variance < 2))
+      (phase_out && node.gibbs_variance < 2))
     return false;
   const int phase =
       static_cast<int>(std::find(ids.begin(), ids.end(), other) - ids.begin());
@@ -219,7 +217,7 @@ void verify_critical_endpoints(Result &result, Engine &engine) {
     // An intrinsic critical state need not terminate the plotted phase front.
     // Two separately verified phase-out arms can pass through the coalescence
     // while exchanging which solution copy has zero amount. Replacement
-    // limits (variance one) can instead be two records of one terminal arm.
+    // limits can instead be two records of one terminal arm.
     if (node.is_verified_critical_endpoint && node.gibbs_variance >= 2) {
       const auto ranges = result.coordinate_ranges();
       const Eigen::Vector2d range(ranges[0][1] - ranges[0][0],
@@ -392,8 +390,9 @@ Diagnostics field_diagnostics(const Result &result, Engine &engine,
     }
     return true;
   };
-  auto only_on_latent_edges = [&](const Field &field) {
-    if (engine.direct_coordinates() || field.sample_indices.empty())
+  auto only_on_reaction_limits = [&](const Field &field) {
+    const bool pt = result.section.type == DiagramType::PT;
+    if ((engine.direct_coordinates() && !pt) || field.sample_indices.empty())
       return false;
     const auto ranges = result.coordinate_ranges();
     const Eigen::Vector2d range(ranges[0][1] - ranges[0][0],
@@ -401,8 +400,31 @@ Diagnostics field_diagnostics(const Result &result, Engine &engine,
     for (int index : field.sample_indices) {
       const auto &sample = result.samples.at(static_cast<std::size_t>(index));
       const auto target = diagram_coordinates(sample, result.section.type);
+      auto matches_sample = [&](const BoundaryPoint &point) {
+        return (Eigen::Vector2d(point.pressure - sample.pressure,
+                                point.temperature - sample.temperature)
+                    .cwiseAbs()
+                    .array() <= equilibrium_pt_tolerance().array())
+                   .all() &&
+               same_phase_compositions(point.phases, sample.phases,
+                                       result.settings.composition_tolerance,
+                                       result.settings.amount_tolerance);
+      };
       bool found = false;
       for (const auto &line : result.boundaries) {
+        if (pt) {
+          // A replacement can have finite limiting amounts at one P,T.
+          // Only independently sampled interiors require a closed field.
+          if (sample.is_field_verification ||
+              line.reaction_kind != ReactionKind::replacement ||
+              (line.side_a != field.phases && line.side_b != field.phases))
+            continue;
+          found = std::any_of(line.points.begin(), line.points.end(),
+                              matches_sample);
+          if (found)
+            break;
+          continue;
+        }
         if (engine.canonical_ids(line.assemblage) != field.phases)
           continue;
         for (std::size_t k = 1; k < line.points.size(); ++k) {
@@ -422,15 +444,7 @@ Diagnostics field_diagnostics(const Result &result, Engine &engine,
                 engine, line, sample.phases, target,
                 along.normalized().cwiseQuotient(range),
                 equilibrium_coordinate_tolerance(result.section.type, range));
-            if (point &&
-                (Eigen::Vector2d(point->pressure - sample.pressure,
-                                 point->temperature - sample.temperature)
-                     .cwiseAbs()
-                     .array() <= equilibrium_pt_tolerance().array())
-                    .all() &&
-                same_phase_compositions(point->phases, sample.phases,
-                                        result.settings.composition_tolerance,
-                                        result.settings.amount_tolerance)) {
+            if (point && matches_sample(*point)) {
               found = true;
               break;
             }
@@ -448,7 +462,7 @@ Diagnostics field_diagnostics(const Result &result, Engine &engine,
   if (result.fields.size() > 1)
     for (const auto &field : result.fields)
       if (!bordered.count(field.phases) && !only_at_nodes(field) &&
-          !only_on_latent_edges(field)) {
+          !only_on_reaction_limits(field)) {
         if (!engine.free_vectors.empty()) {
           Eigen::MatrixXd span(0, engine.bulk_direction.size());
           for (int id : field.phases) {

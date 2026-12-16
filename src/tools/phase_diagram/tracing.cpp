@@ -134,9 +134,35 @@ BoundaryPoint Tracer::point(const Assemblage &a, const std::vector<int> &ids,
 }
 
 bool Tracer::valid(const Assemblage &a, const EquilibriumSolve &s) const {
-  return s.success && s.x.allFinite() && inside(normalised_coordinates(a)) &&
+  if (!s.success || !s.x.allFinite())
+    return false;
+  const Eigen::Vector2d offset = engine.coordinates(a) - origin;
+  const auto tolerance =
+      equilibrium_coordinate_tolerance(result.section.type, range)
+          .cwiseMin(1.e-8 * range)
+          .eval();
+  return (offset.array() >= -tolerance.array()).all() &&
+         (offset.array() <= (range + tolerance).array()).all() &&
          engine.mass_error(a) <= engine.settings.mass_balance_tolerance &&
          engine.locally_stable(a);
+}
+
+bool Tracer::verify_inverse_step(const BoundaryPoint &start,
+                                 const BoundaryPoint &end, int zero) {
+  if (engine.direct_coordinates() || !engine.free_vectors.empty() ||
+      (normalise(end) - normalise(start)).norm() <=
+          4. * engine.settings.node_tolerance)
+    return true;
+  // Stable endpoints can lie on different portions of a folded reaction.
+  // Check an interior equilibrium before accepting the connection.
+  Boundary segment;
+  segment.id = -1;
+  segment.zero_phase = zero;
+  segment.assemblage = phase_ids(start.phases);
+  segment.points = {start, end};
+  const bool verified = refine_segment(segment, 1);
+  engine.set_pt(end.pressure, end.temperature);
+  return verified;
 }
 
 bool Tracer::needs_face_refit(double affinity, bool composition) const {
@@ -445,13 +471,21 @@ int Tracer::node(Assemblage &a, const std::vector<int> &ids,
                  const std::vector<int> &zero, const std::string &kind,
                  const Eigen::MatrixXd *jacobian) {
   auto u = normalised_coordinates(a);
+  const bool phase_endpoint = result.section.type == DiagramType::PT &&
+                              (kind == "junction" || kind == "domain_edge");
   for (auto &old : result.nodes)
     if ((normalise(old) - u).norm() < engine.settings.node_tolerance) {
       double distance = (normalise(old) - u).norm();
       bool compatible_kind =
           old.kind == kind ||
           (kind == "critical_point" && old.kind == "reduced_variance");
-      if (distance > 1.e-8 && (!compatible_kind || !same_event(old, ids, zero)))
+      // A frame endpoint has its own constraint, even beside a critical point.
+      if ((kind == "domain_edge") != (old.kind == "domain_edge"))
+        continue;
+      // Nearby phase-out events can have different zero phases even when
+      // their P-T coordinates agree to the drawing tolerance.
+      if ((phase_endpoint || distance > 1.e-8) &&
+          (!compatible_kind || !same_event(old, ids, zero)))
         continue;
       if (kind == "critical_point" &&
           solution_separation(engine.snapshot(a, ids)) < 1.e-8 &&
@@ -506,7 +540,7 @@ int Tracer::node(Assemblage &a, const std::vector<int> &ids,
   return n.id;
 }
 
-void Tracer::separate_junctions() {
+void Tracer::separate_junctions(bool latent_only) {
   // Nearby events can have different equilibria. Reconcile each endpoint with
   // its actual solved junction without moving points or guessing connections.
   for (auto &line : result.boundaries) {
@@ -521,6 +555,42 @@ void Tracer::separate_junctions() {
           result.nodes.at(static_cast<std::size_t>(id)).kind != "junction")
         continue;
       auto &p = start ? line.points.front() : line.points.back();
+      const auto &current = result.nodes[static_cast<std::size_t>(id)];
+      auto same_pt = [&](const Node &n) {
+        const auto tolerance = equilibrium_pt_tolerance();
+        return std::abs(n.pressure - p.pressure) <= tolerance[0] &&
+               std::abs(n.temperature - p.temperature) <= tolerance[1];
+      };
+      if (!engine.direct_coordinates() && current.gibbs_variance == 0 &&
+          current.pt_nullity == 0 && same_pt(current)) {
+        // An invariant can have separate entropy or volume endpoints at the
+        // same P,T. Match the saved reaction point to its own latent limit.
+        const auto location = coordinates(p);
+        const auto accuracy =
+            equilibrium_coordinate_tolerance(result.section.type, range);
+        const auto invariant = engine.canonical_ids(current.assemblage);
+        const auto phases = engine.canonical_ids(line.assemblage);
+        double nearest = (normalise(current) - normalise(p)).norm();
+        for (const auto &n : result.nodes) {
+          if (n.kind != "junction" || n.gibbs_variance != 0 ||
+              n.pt_nullity != 0 || !same_pt(n) ||
+              ((coordinates(n) - location).cwiseAbs().array() >
+               accuracy.array())
+                  .any())
+            continue;
+          const auto event = engine.canonical_ids(n.assemblage);
+          const double distance = (normalise(n) - normalise(p)).norm();
+          if (distance < nearest && event == invariant &&
+              std::includes(event.begin(), event.end(), phases.begin(),
+                            phases.end())) {
+            id = n.id;
+            nearest = distance;
+          }
+        }
+        continue;
+      }
+      if (latent_only)
+        continue;
       auto u = normalise(p);
       std::vector<int> ids, zeros;
       double total = 0.;
@@ -537,8 +607,9 @@ void Tracer::separate_junctions() {
       for (auto &n : result.nodes)
         if (n.kind == "junction") {
           double distance = (normalise(n) - u).norm();
-          if (distance < 1.e-8 || (distance < engine.settings.node_tolerance &&
-                                   same_event(n, ids, zeros))) {
+          if ((result.section.type != DiagramType::PT && distance < 1.e-8) ||
+              (distance < engine.settings.node_tolerance &&
+               same_event(n, ids, zeros))) {
             found = n.id;
             break;
           }
@@ -1073,7 +1144,8 @@ int Tracer::endpoint(Assemblage &a, const std::vector<int> &ids, int z,
                      int other, const PhaseStates &previous_phases,
                      const Eigen::Vector2d &previous, double maximum_distance,
                      double &accepted_affinity, EquilibriumSolve *solution,
-                     const Eigen::Vector2d &direction) {
+                     const Eigen::Vector2d &direction,
+                     const BoundaryPoint *start) {
   auto prm = engine.parameters(a);
   auto zi = std::find(ids.begin(), ids.end(), z) - ids.begin(),
        oi = std::find(ids.begin(), ids.end(), other) - ids.begin();
@@ -1127,6 +1199,8 @@ int Tracer::endpoint(Assemblage &a, const std::vector<int> &ids, int z,
                 << " T=" << a.get_temperature() << ": " << s.message << '\n';
     return -1;
   }
+  if (start && !verify_inverse_step(*start, point(a, ids, s, affinity), z))
+    return -1;
   if (solution)
     *solution = s;
   accepted_affinity = affinity;
@@ -1244,7 +1318,8 @@ bool Tracer::refit_composition_faces(
     std::shared_ptr<Assemblage> &input, const std::vector<int> &ids, int zero,
     const Eigen::Vector2d &where, const Eigen::Vector2d &normal,
     EquilibriumSolve &solved, double &accepted_affinity,
-    std::vector<Minimum> *minima, double face_tolerance, int second_zero) {
+    std::vector<Minimum> *minima, double face_tolerance, int second_zero,
+    bool preserve_composition) {
   if (!engine.settings.active_solution_faces)
     return false;
   auto current = input;
@@ -1276,14 +1351,13 @@ bool Tracer::refit_composition_faces(
           face_tolerance = std::min(face_tolerance, 1.e-9);
         }
       }
-      // Infer the new face while retaining positive trace populations.
-      // Freezing and releasing the same population changes its chemical
-      // potential and can mimic an additional solution copy.
+      // Ordinarily retain positive trace populations. Freezing and releasing
+      // them changes their chemical potentials and can mimic a solution copy.
       for (auto &state : states)
         state.composition_basis.reset();
       auto trial = engine.make_assemblage(ids, states, current->get_pressure(),
                                           current->get_temperature(),
-                                          face_tolerance, true);
+                                          face_tolerance, preserve_composition);
       engine.set_coordinate(*trial, engine.composition_coordinate(*current));
       bool changed = false;
       for (std::size_t k = 0; k < ids.size(); ++k) {
@@ -1333,12 +1407,24 @@ bool Tracer::refit_composition_faces(
 std::vector<BoundaryPoint>
 Tracer::follow(std::shared_ptr<Assemblage> a, const Seed &seed,
                EquilibriumSolve solve, Eigen::VectorXd direction, int &end_node,
-               std::string &termination) {
+               std::string &termination, bool recovering) {
   // An unsuccessful endpoint must not inherit the seed's junction ID: that
   // would snap an unfinished curve back to its starting node when plotting.
   end_node = -1;
   std::vector<BoundaryPoint> points;
-  double step = engine.settings.step;
+  const double step_limit = std::min(engine.settings.step, seed.step_limit);
+  const bool retry_coordinates = recovering && engine.direct_coordinates();
+  const Eigen::Vector2d accuracy =
+      equilibrium_coordinate_tolerance(result.section.type, range)
+          .cwiseQuotient(range);
+  double min_step = engine.settings.min_step;
+  if (retry_coordinates) {
+    // On a wide diagram the normal step floor can span a narrow reaction.
+    // Recovery can use the accuracy of the physical coordinates instead.
+    min_step = std::min(min_step, accuracy.minCoeff());
+  }
+  const int retries = min_step < engine.settings.min_step ? 24 : 16;
+  double step = step_limit;
   auto ids = seed.ids;
   double travelled = 0.;
   Eigen::Vector2d initial_unit =
@@ -1348,7 +1434,7 @@ Tracer::follow(std::shared_ptr<Assemblage> a, const Seed &seed,
     auto old_x = solve.x;
     auto old_u = normalised_coordinates(*a);
 
-    double requested = std::min(step, engine.settings.step);
+    double requested = step;
     double affinity = 0.;
     // Predict the first phase-out event from amount derivatives.
     auto prm = engine.parameters(*a);
@@ -1377,7 +1463,7 @@ Tracer::follow(std::shared_ptr<Assemblage> a, const Seed &seed,
         int j = prm.phase_amount_indices[static_cast<Eigen::Index>(k)];
         if (direction[j] < -1.e-12) {
           double distance = -old_x[j] / direction[j];
-          if (distance >= -engine.settings.min_step && distance < event_step) {
+          if (distance >= -min_step && distance < event_step) {
             event_step = std::max(0., distance);
             leaving = ids[k];
           }
@@ -1390,11 +1476,15 @@ Tracer::follow(std::shared_ptr<Assemblage> a, const Seed &seed,
         if (old_x[0] + delta[0] >= 0 && old_x[1] + delta[1] > 0)
           predict(*event_a, old_x, delta, prm);
         EquilibriumSolve event_s;
+        const double junction_step =
+            engine.direct_coordinates() ? requested : event_step;
+        const auto start = point(*a, ids, solve, 0.);
         int n = endpoint(
             *event_a, ids, seed.zero, leaving, engine.snapshot(*a, ids), old_u,
-            std::max(requested * 3., engine.settings.node_tolerance * 2.),
+            std::max(junction_step * 3., engine.settings.node_tolerance * 2.),
             affinity, &event_s,
-            engine.project_direction(direction, *a).cwiseQuotient(range));
+            engine.project_direction(direction, *a).cwiseQuotient(range),
+            &start);
         if (n >= 0) {
           end_node = n;
           points.push_back(point(*event_a, ids, event_s, affinity));
@@ -1403,7 +1493,7 @@ Tracer::follow(std::shared_ptr<Assemblage> a, const Seed &seed,
         }
       } catch (const std::exception &) {
       }
-      if (event_step < engine.settings.min_step) {
+      if (event_step < min_step) {
         // A nearly inactive composition coordinate can make the projected
         // amount derivatives singular. Verify a neighbouring face before
         // interpreting that derivative as an instantaneous phase-out event.
@@ -1448,10 +1538,26 @@ Tracer::follow(std::shared_ptr<Assemblage> a, const Seed &seed,
     std::string failure;
     bool merged = false;
     std::vector<Minimum> ms;
-    for (int retry = 0; retry < 16; ++retry) {
-      if (used < engine.settings.min_step && border_axis < 0)
+    Eigen::Vector2d corrector_normal = unit;
+    for (int retry = 0; retry < retries; ++retry) {
+      if (used < min_step && border_axis < 0)
         break;
       next = engine.copy_assemblage(*a);
+      corrector_normal = unit;
+      bool coordinate_trial = false;
+      if (retry_coordinates && border_axis < 0 && retry % 3 != 0) {
+        // A change of EOS root can turn a reaction sharply. A corrector
+        // plane normal to the incoming tangent can then miss both arms.
+        Eigen::Index axis;
+        unit.cwiseAbs().minCoeff(&axis);
+        if (retry % 3 == 2)
+          axis = 1 - axis;
+        if (used * std::abs(unit[axis]) > accuracy[axis]) {
+          corrector_normal =
+              std::copysign(1., unit[axis]) * Eigen::Vector2d::Unit(axis);
+          coordinate_trial = true;
+        }
+      }
       try {
         predict(*next, old_x, used * direction, prm);
         if (!engine.free_vectors.empty() && border_axis == 1 &&
@@ -1467,13 +1573,22 @@ Tracer::follow(std::shared_ptr<Assemblage> a, const Seed &seed,
           c = boundary_constraints(*next, ids, seed.zero, u, n);
         } else
           c = boundary_constraints(*next, ids, seed.zero, old_u + used * unit,
-                                   unit);
+                                   corrector_normal);
         next_s = engine.solve(*next, c);
         merged = !engine.distinct(*next, ids) || !same_branch(*a, *next, ids);
+        const double slack =
+            coordinate_trial ? accuracy.norm() : engine.settings.node_tolerance;
         accepted = valid(*next, next_s) && !merged &&
                    (normalised_coordinates(*next) - old_u).norm() <=
-                       std::max(used * 3, engine.settings.node_tolerance);
+                       std::max(used * 3, slack);
         failure = next_s.message;
+        if (accepted && !engine.direct_coordinates() &&
+            used > 4. * engine.settings.node_tolerance &&
+            !verify_inverse_step(point(*a, ids, solve, 0.),
+                                 point(*next, ids, next_s, 0.), seed.zero)) {
+          accepted = false;
+          failure = "Could not verify an equilibrium inside the proposed step.";
+        }
         if (accepted) {
           // A required competitor can leave its EOS domain while all
           // phases on this line still have valid volumes. Check before
@@ -1487,12 +1602,28 @@ Tracer::follow(std::shared_ptr<Assemblage> a, const Seed &seed,
         accepted = false;
         failure = error.what();
       }
+      if (border_axis >= 0) {
+        // A trace site can empty at the frame. Refit its composition face
+        // while keeping the frame constraint before taking a shorter step.
+        auto trial = engine.copy_assemblage(*a);
+        Eigen::Vector2d normal = Eigen::Vector2d::Unit(border_axis);
+        Eigen::Vector2d target = old_u;
+        target[border_axis] = border;
+        if (refit_composition_faces(trial, ids, seed.zero, target, normal,
+                                    next_s, affinity, &ms, 5.e-7, -1, false) &&
+            (normalised_coordinates(*trial) - old_u).norm() <=
+                std::max(used * 3, engine.settings.node_tolerance)) {
+          next = std::move(trial);
+          accepted = stability_verified = true;
+          break;
+        }
+      }
       used *= .5;
       border_axis = -1;
     }
     if (!accepted && next) {
-      auto target =
-          (old_u + std::max(used, engine.settings.min_step) * unit).eval();
+      corrector_normal = unit;
+      auto target = (old_u + std::max(used, min_step) * unit).eval();
       if (refit_composition_faces(next, ids, seed.zero, target, unit, next_s,
                                   affinity, &ms) &&
           same_branch(*a, *next, ids)) {
@@ -1516,7 +1647,7 @@ Tracer::follow(std::shared_ptr<Assemblage> a, const Seed &seed,
     if (!stability_verified)
       affinity = engine.stability(*next, &ms);
     if (engine.settings.active_solution_faces) {
-      Eigen::Vector2d target = old_u + used * unit, normal = unit;
+      Eigen::Vector2d target = old_u + used * unit, normal = corrector_normal;
       if (border_axis >= 0) {
         target[border_axis] = border;
         normal.setZero();
@@ -1526,8 +1657,8 @@ Tracer::follow(std::shared_ptr<Assemblage> a, const Seed &seed,
                               affinity, &ms);
     }
     const auto current_states = engine.snapshot(*next, ids);
-    // Locate a distinct solvus minimum before its branch loses stability,
-    // including weak P-T solvi inside the ordinary discovery tolerance.
+    // Locate a distinct solvus minimum before the current branch loses
+    // stability, even when its affinity is inside the discovery tolerance.
     bool entering = false;
     for (std::size_t base = 0; base < ms.size(); ++base)
       entering = entering ||
@@ -1577,11 +1708,12 @@ Tracer::follow(std::shared_ptr<Assemblage> a, const Seed &seed,
                                   engine.composition_coordinate(*next));
             EquilibriumSolve event_s;
             double event_affinity = 0.;
+            const auto start = point(*a, ids, solve, 0.);
             int n = endpoint(
                 *junction, joined, seed.zero, added, previous_states, old_u,
                 std::max((engine.direct_coordinates() ? used : requested) * 3.,
                          engine.settings.node_tolerance * 2.),
-                event_affinity, &event_s);
+                event_affinity, &event_s, unit, &start);
             if (n >= 0) {
               auto p = point(*junction, joined, event_s, event_affinity);
               points.push_back(p);
@@ -1618,7 +1750,7 @@ Tracer::follow(std::shared_ptr<Assemblage> a, const Seed &seed,
         return points;
       }
       step = used * .5;
-      if (step < engine.settings.min_step) {
+      if (step < min_step) {
         termination = "unresolved phase-in or solvus event";
         return points;
       }
@@ -1670,12 +1802,12 @@ Tracer::follow(std::shared_ptr<Assemblage> a, const Seed &seed,
     }
     if (engine.project_direction(new_direction, *next)
             .cwiseQuotient(range)
-            .dot(unit) < 0)
+            .dot(corrector_normal) < 0)
       new_direction = -new_direction;
     a = next;
     solve = next_s;
     direction = new_direction;
-    step = std::min(engine.settings.step, used * 1.4);
+    step = std::min(step_limit, used * 1.4);
   }
   termination = "trace step limit";
   return points;
@@ -1705,14 +1837,15 @@ void Tracer::label(Boundary &line) {
       break;
     walked += span;
   }
-  // A cold active face can collapse a finite coexistence strip into a
-  // univariant limit. Prefer a verified interior state whose phase formulae
-  // are independent; a cold midpoint must not exclude its warmer full field.
+  // A nearly dependent set of phase formulae can make a finite coexistence
+  // strip look univariant. Prefer a verified interior state with a better
+  // conditioned amount response when choosing the side labels.
   std::optional<std::size_t> independent;
   double conditioning = 0.;
   auto dependent = [&](const BoundaryPoint &p) {
     Eigen::JacobiSVD<Eigen::MatrixXd> svd(
         engine.phase_formulae(line.assemblage, p.phases));
+    svd.setThreshold(1.e-9);
     return svd.rank() < static_cast<Eigen::Index>(line.assemblage.size());
   };
   const bool collapsed =
@@ -1730,6 +1863,7 @@ void Tracer::label(Boundary &line) {
       continue;
     Eigen::JacobiSVD<Eigen::MatrixXd> svd(
         engine.phase_formulae(line.assemblage, states));
+    svd.setThreshold(1.e-9);
     if (svd.rank() == static_cast<Eigen::Index>(line.assemblage.size())) {
       const double ratio =
           svd.singularValues().minCoeff() / svd.singularValues().maxCoeff();
@@ -1745,11 +1879,16 @@ void Tracer::label(Boundary &line) {
   auto right = normalise(line.points[segment]);
   auto along = (right - left).eval();
   double span = along.norm();
-  Eigen::Vector2d centre =
-      independent ? left
-      : span > 0
-          ? left + std::clamp((length * .5 - walked) / span, 0., 1.) * along
-          : left;
+  Eigen::Vector2d centre = left;
+  if (!independent && span > 0.) {
+    // Inverse sections can cross a turning point or composition face at a
+    // saved vertex. Use an open segment for the local side response.
+    const double fraction =
+        engine.direct_coordinates()
+            ? std::clamp((length * .5 - walked) / span, 0., 1.)
+            : .5;
+    centre += fraction * along;
+  }
   if (span < 1.e-10)
     along = Eigen::Vector2d(1., 0.);
   else
@@ -2075,7 +2214,11 @@ void Tracer::trace(const Seed &seed) {
     for (std::size_t k = 1; k < line.points.size(); ++k)
       length +=
           (normalise(line.points[k]) - normalise(line.points[k - 1])).norm();
-    if (length < engine.settings.min_step * 2.)
+    const bool connects_endpoints =
+        result.section.type == DiagramType::PT && line.start_node >= 0 &&
+        line.end_node >= 0 && line.start_node != line.end_node;
+    if (length == 0. ||
+        (length < engine.settings.min_step * 2. && !connects_endpoints))
       return;
     label(line);
     // Polymorph replacement can be represented by either zero amount; keep
@@ -2201,7 +2344,8 @@ void Tracer::recover() {
               back ? line.points[1] : line.points[line.points.size() - 2];
           along = u - normalise(neighbour);
         }
-        if (along.norm() < 1.e-12)
+        const double spacing = along.norm();
+        if (spacing < 1.e-12)
           continue;
         along.normalize();
         if (unfinished_boundary(status))
@@ -2214,6 +2358,40 @@ void Tracer::recover() {
 
           auto s =
               solve_boundary(*a, line.assemblage, line.zero_phase, u, along);
+          bool reanchored = false;
+          // A loose root near a turn can lie past the end of the local
+          // continuation chart. Re-anchor it on a physical coordinate
+          // before using its tangent to resume tracing.
+          if (unfinished_boundary(status) && engine.direct_coordinates() &&
+              (!valid(*a, s) || point(*a, line.assemblage, s, 0.).residual >
+                                    engine.settings.affinity_tolerance * .1)) {
+            Eigen::Index axis;
+            along.cwiseAbs().minCoeff(&axis);
+            const double reach =
+                std::min(2. * spacing, engine.settings.node_tolerance);
+            for (Eigen::Index fixed : {axis, 1 - axis})
+              try {
+                auto trial = engine.make_at(line.assemblage, saved.phases,
+                                            coordinates(saved));
+                auto c = boundary_constraints(*trial, line.assemblage,
+                                              line.zero_phase, u,
+                                              Eigen::Vector2d::Unit(fixed));
+                auto corrected = engine.solve(*trial, c, true, 1.e-4);
+                if (!valid(*trial, corrected) ||
+                    !engine.distinct(*trial, line.assemblage) ||
+                    (normalised_coordinates(*trial) - u).norm() > reach ||
+                    !same_solution_branches(
+                        engine, saved.phases,
+                        engine.snapshot(*trial, line.assemblage),
+                        trial->get_pressure(), trial->get_temperature()))
+                  continue;
+                a = std::move(trial);
+                s = std::move(corrected);
+                reanchored = true;
+                break;
+              } catch (const std::exception &) {
+              }
+          }
           if (!valid(*a, s))
             continue;
           std::vector<Minimum> minima;
@@ -2269,7 +2447,13 @@ void Tracer::recover() {
                     along};
           int end = -1;
           std::string ended;
-          auto extra = follow(a, seed, s, d, end, ended);
+          std::optional<BoundaryPoint> anchor;
+          if (reanchored)
+            anchor = point(*a, line.assemblage, s, affinity);
+          auto extra = follow(a, seed, s, d, end, ended, true);
+          if (anchor && (end >= 0 || !extra.empty()))
+            (back ? line.points.front() : line.points.back()) =
+                std::move(*anchor);
           if (!extra.empty()) {
             progress = true;
             if (back) {
@@ -2330,35 +2514,67 @@ bool Tracer::refine_segment(Boundary &line, std::size_t right_index,
   std::string failures;
   bool unstable = false;
   auto rejected = [&](int side, const std::string &reason) {
-    failures += (side == 0   ? "left endpoint: "
-                 : side == 1 ? "; right endpoint: "
-                             : "; interpolated endpoints: ") +
-                reason;
+    const char *start = side == 0   ? "left endpoint: "
+                        : side == 1 ? "; right endpoint: "
+                        : side == 2 ? "; interpolated endpoints: "
+                                    : "; continuation predictor: ";
+    failures += start + reason;
   };
-  for (int side = 0; side < 3; ++side)
+  const bool retry_with_predictor =
+      line.id >= 0 && !engine.direct_coordinates();
+  const int attempts = retry_with_predictor ? (reconnect ? 5 : 7) : 3;
+  const Eigen::Vector2d normal = (right - left).normalized();
+  for (int side = 0; side < attempts; ++side)
     try {
-      const Eigen::Vector2d middle = .5 * (left + right);
-      auto states =
-          line.points[right_index - 1 + static_cast<std::size_t>(side == 1)]
-              .phases;
+      const bool predict_from_endpoint = side >= 3;
+      const bool from_right = side == 1 || side == 4 || side == 6;
+      const auto &endpoint = line.points[right_index - 1 + from_right];
+      const Eigen::Vector2d start = from_right ? right : left;
+      const double fraction = side == 5 ? .25 : side == 6 ? .75 : .5;
+      const Eigen::Vector2d middle = left + fraction * (right - left);
+      auto states = endpoint.phases;
       if (side == 2)
         states = average_phase_states(std::move(states),
                                       line.points[right_index].phases);
+      const Eigen::Vector2d warm =
+          predict_from_endpoint
+              ? Eigen::Vector2d(endpoint.pressure, endpoint.temperature)
+              : Eigen::Vector2d(.5 * (line.points[right_index - 1].pressure +
+                                      line.points[right_index].pressure),
+                                .5 * (line.points[right_index - 1].temperature +
+                                      line.points[right_index].temperature));
       auto a = engine.make_at(
-          line.assemblage, states, origin + middle.cwiseProduct(range),
-          Eigen::Vector2d(.5 * (line.points[right_index - 1].pressure +
-                                line.points[right_index].pressure),
-                          .5 * (line.points[right_index - 1].temperature +
-                                line.points[right_index].temperature)));
-
-      const Eigen::Vector2d normal = (right - left).normalized();
+          line.assemblage, states,
+          origin + (predict_from_endpoint ? start : middle).cwiseProduct(range),
+          warm);
+      if (predict_from_endpoint) {
+        // A saved endpoint can have a different active face from the middle
+        // of the curve. Transport its state along the solved tangent first.
+        const auto seed =
+            solve_boundary(*a, line.assemblage, line.zero_phase, start, normal);
+        if (!valid(*a, seed))
+          continue;
+        const auto direction = tangent(seed, *a);
+        if (!direction.size())
+          continue;
+        const double slope = engine.project_direction(direction, *a)
+                                 .cwiseQuotient(range)
+                                 .dot(normal);
+        if (std::abs(slope) < .25)
+          continue;
+        const double step =
+            (middle - normalised_coordinates(*a)).dot(normal) / slope;
+        predict(*a, seed.x, step * direction, engine.parameters(*a));
+      }
       auto s =
           solve_boundary(*a, line.assemblage, line.zero_phase, middle, normal);
       auto acceptable = [&]() {
         const auto position = normalised_coordinates(*a);
+        const double distance_to_left = (position - left).norm();
+        const double distance_to_right = (position - right).norm();
         return valid(*a, s) && engine.distinct(*a, line.assemblage) &&
-               (position - middle).norm() <= length &&
-               std::min((position - left).norm(), (position - right).norm()) >
+               std::max(distance_to_left, distance_to_right) < length &&
+               std::min(distance_to_left, distance_to_right) >
                    64. * std::numeric_limits<double>::epsilon();
       };
       if (!acceptable()) {
@@ -2384,9 +2600,9 @@ bool Tracer::refine_segment(Boundary &line, std::size_t right_index,
     } catch (const std::exception &error) {
       rejected(side, error.what());
     }
-  if (unstable || reconnect)
+  if (line.id >= 0 && (unstable || reconnect))
     unstable_lines.insert(line.id);
-  if (engine.settings.verbose) {
+  if (line.id >= 0 && engine.settings.verbose) {
     const auto &p = line.points[right_index - 1];
     const auto &q = line.points[right_index];
     std::ostringstream message;
@@ -2474,6 +2690,16 @@ void Tracer::reconcile_boundaries(bool transfer_labels_only) {
   auto returns_to_node = [](const Boundary &line) {
     return line.start_node >= 0 && line.start_node == line.end_node;
   };
+  auto nearby_frame_ends = [&](int first, int second) {
+    if (first < 0 || second < 0)
+      return false;
+    const auto &a = result.nodes[static_cast<std::size_t>(first)],
+               &b = result.nodes[static_cast<std::size_t>(second)];
+    return a.kind == "domain_edge" && b.kind == "domain_edge" &&
+           ((coordinates(a) - coordinates(b)).cwiseAbs().array() <=
+            equilibrium_pt_tolerance().array())
+               .all();
+  };
   std::vector<Boundary> unique;
   for (auto &line : result.boundaries) {
     bool duplicate = false;
@@ -2513,6 +2739,18 @@ void Tracer::reconcile_boundaries(bool transfer_labels_only) {
       bool uncertain = ambiguous_boundary(line) || ambiguous_boundary(old);
       const bool univariant =
           univariant_reaction(line, result) && univariant_reaction(old, result);
+      // Alternate zero phases of one replacement can reach the frame at
+      // the same places. Use those endpoints only to propose a curve match.
+      if (!same_ends && same_sides && univariant &&
+          line.reaction_kind == ReactionKind::replacement &&
+          old.reaction_kind == ReactionKind::replacement) {
+        same_ends = (old.side_a == line.side_a &&
+                     nearby_frame_ends(old.start_node, line.start_node) &&
+                     nearby_frame_ends(old.end_node, line.end_node)) ||
+                    (old.side_a == line.side_b &&
+                     nearby_frame_ends(old.start_node, line.end_node) &&
+                     nearby_frame_ends(old.end_node, line.start_node));
+      }
       if ((!same_sides && !uncertain && !univariant) || !same_ends ||
           old.assemblage != line.assemblage)
         continue;
@@ -2713,6 +2951,8 @@ void Tracer::resolve_boundaries() {
                            normalise(p),
                            (normalise(q) - normalise(p)).normalized()});
           queue.back().physical = Eigen::Vector2d(p.pressure, p.temperature);
+          if (!engine.direct_coordinates())
+            queue.back().step_limit = engine.settings.step * .25;
         }
       } else
         result.boundaries.push_back(std::move(line));

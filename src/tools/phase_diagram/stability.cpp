@@ -460,8 +460,19 @@ WorkState Engine::stable_at(const Eigen::Vector2d &q, const WorkState *warm,
               (!best.state.success || continued.state.gibbs < best.state.gibbs))
             best = std::move(continued);
         }
-      if (best.state.success)
+      if (best.state.success) {
+        // An absent phase can have a weakly negative affinity at a warm root.
+        // Check for a lower Gibbs state before using that root as field
+        // evidence.
+        if (best.state.minimum_affinity <
+            -std::min(settings.affinity_tolerance, 1.e-5)) {
+          auto discovered = stable(physical[0], physical[1]);
+          if (discovered.state.success &&
+              discovered.state.gibbs < best.state.gibbs)
+            return discovered;
+        }
         return best;
+      }
     }
     return stable(physical[0], physical[1]);
   }
@@ -974,13 +985,17 @@ Eigen::MatrixXd Engine::feasible_vertices(const Phase &ph) const {
 }
 Minimum Engine::minimize(int index, const Eigen::VectorXd &mu,
                          const Eigen::VectorXd &start) {
+  return minimize(index, mu, start, false);
+}
+Minimum Engine::minimize(int index, const Eigen::VectorXd &mu,
+                         const Eigen::VectorXd &start, bool derivative_free) {
   const auto &ph = phases[static_cast<std::size_t>(index)];
   auto vertices = feasible_vertices(ph);
   if (!vertices.rows())
     return {ph.vertices.colwise().mean().transpose(),
             std::numeric_limits<double>::infinity()};
   if (vertices.rows() == ph.vertices.rows())
-    return minimize_phase(ph, mu, start);
+    return minimize_phase(ph, mu, start, derivative_free);
   Eigen::ColPivHouseholderQR<Eigen::MatrixXd> qr(vertices.transpose());
   qr.setThreshold(1.e-10);
   Eigen::MatrixXd basis(qr.rank(), vertices.cols());
@@ -1018,12 +1033,13 @@ Minimum Engine::minimize(int index, const Eigen::VectorXd &mu,
     if ((basis.transpose() * guess - start).norm() < 1.e-10)
       reduced = guess;
   }
-  auto result = minimize_phase(face, mu, reduced);
+  auto result = minimize_phase(face, mu, reduced, derivative_free);
   result.p = basis.transpose() * result.p;
   return result;
 }
 Minimum Engine::minimize_phase(const Phase &ph, const Eigen::VectorXd &mu,
-                               const Eigen::VectorXd &start) {
+                               const Eigen::VectorXd &start,
+                               bool derivative_free) {
   Eigen::VectorXd adj = ph.g;
   for (int j = 0; j < adj.size(); ++j)
     for (std::size_t k = 0; k < components.size(); ++k)
@@ -1035,10 +1051,6 @@ Minimum Engine::minimize_phase(const Phase &ph, const Eigen::VectorXd &mu,
       start.size() ? start : ph.vertices.colwise().mean().transpose();
   Objective data{&ph, adj,
                  std::max(1000., 8.314 * ph.material->get_temperature())};
-  nlopt::opt opt(
-      nlopt::LD_SLSQP,
-      static_cast<unsigned int>(burnman::utils::checked_int(ph.g.size() - 1)));
-  opt.set_min_objective(objective, &data);
   std::vector<double> low, high, x;
   for (int i = 1; i < ph.g.size(); ++i) {
     low.push_back(ph.vertices.col(i).minCoeff());
@@ -1047,19 +1059,43 @@ Minimum Engine::minimize_phase(const Phase &ph, const Eigen::VectorXd &mu,
     // NLopt rejects these before applying the site-fraction constraints.
     x.push_back(std::clamp(p[i], low.back(), high.back()));
   }
+  auto occupancies = ph.occupancies;
+  if (derivative_free) {
+    // Bounds already enforce constant sites and many binary site constraints.
+    // Dropping these inequalities avoids duplicate active constraints.
+    Eigen::Index kept = 0;
+    for (Eigen::Index k = 0; k < occupancies.cols(); ++k) {
+      double minimum = occupancies(0, k);
+      for (std::size_t i = 0; i < low.size(); ++i) {
+        const double slope = occupancies(static_cast<Eigen::Index>(i + 1), k) -
+                             occupancies(0, k);
+        minimum += slope * (slope > 0. ? low[i] : high[i]);
+      }
+      if (minimum < -1.e-12)
+        occupancies.col(kept++) = occupancies.col(k);
+    }
+    occupancies.conservativeResize(Eigen::NoChange, kept);
+  }
+  auto algorithm = nlopt::LD_SLSQP;
+  if (derivative_free)
+    algorithm = occupancies.cols() ? nlopt::LN_COBYLA : nlopt::LN_SBPLX;
+  nlopt::opt opt(algorithm, static_cast<unsigned int>(
+                                burnman::utils::checked_int(x.size())));
+  opt.set_min_objective(objective, &data);
   opt.set_lower_bounds(low);
   opt.set_upper_bounds(high);
-  auto occupancies = ph.occupancies;
-  opt.add_inequality_mconstraint(
-      site_constraints, &occupancies,
-      std::vector<double>(static_cast<std::size_t>(ph.occupancies.cols()),
-                          1.e-10));
+  if (occupancies.cols())
+    opt.add_inequality_mconstraint(
+        site_constraints, &occupancies,
+        std::vector<double>(static_cast<std::size_t>(occupancies.cols()),
+                            1.e-10));
   opt.set_xtol_abs(settings.composition_tolerance * .01);
-  opt.set_ftol_abs(1.e-11);
-  opt.set_maxeval(250);
+  opt.set_ftol_abs(derivative_free ? 1.e-5 / data.scale : 1.e-11);
+  opt.set_maxeval(derivative_free ? 5000 : 250);
   double value = 0.;
+  bool exhausted = false;
   try {
-    opt.optimize(x, value);
+    exhausted = opt.optimize(x, value) == nlopt::MAXEVAL_REACHED;
   } catch (const nlopt::roundoff_limited &) {
   } // validate below
   p = unpack(static_cast<unsigned int>(burnman::utils::checked_int(x.size())),
@@ -1067,8 +1103,14 @@ Minimum Engine::minimize_phase(const Phase &ph, const Eigen::VectorXd &mu,
   if (!p.allFinite() || (ph.occupancies.transpose() * p).minCoeff() < -1.e-7)
     throw std::runtime_error(
         "Solution minimisation returned an infeasible composition.");
+  // A stopped derivative-free search still supplies a new feasible seed.
+  if (exhausted && derivative_free)
+    return minimize_phase(ph, mu, p, false);
   std::vector<double> empty;
   value = objective(x, empty, &data) * data.scale;
+  if (!std::isfinite(value))
+    throw std::runtime_error(
+        "Solution minimisation returned a nonfinite energy.");
   return {p, value};
 }
 // Keep distinct local energy minima as possible coexisting compositions.
@@ -1107,12 +1149,21 @@ std::vector<Minimum> Engine::minima(int index, const Eigen::VectorXd &mu,
     return left.first < right.first;
   });
   std::vector<Minimum> out;
+  auto keep_minimum = [&](Minimum m) {
+    for (auto &old : out)
+      if ((old.p - m.p).norm() < settings.composition_tolerance * 10) {
+        if (m.affinity < old.affinity)
+          old = std::move(m);
+        return;
+      }
+    out.push_back(std::move(m));
+  };
   // Ranking the starting energies cannot rank their relaxed minima. Once
   // competing basins have been found, finish the vertex starts: an omitted
   // basin can be lower than both existing solvus compositions and terminate
   // their reaction at a third-copy junction.
   for (int i = 0; i < burnman::utils::checked_int(seeds.size()) &&
-                  (i < settings.minimization_starts || out.size() > 1);
+                  (i < settings.minimization_starts || out.size() != 1);
        ++i) {
     Minimum m;
     try {
@@ -1132,20 +1183,25 @@ std::vector<Minimum> Engine::minima(int index, const Eigen::VectorXd &mu,
         continue;
       }
     }
-    bool exists = false;
-    for (auto &old : out)
-      if ((old.p - m.p).norm() < settings.composition_tolerance * 10) {
-        if (m.affinity < old.affinity)
-          old = m;
-        exists = true;
-        break;
-      }
-    if (!exists)
-      out.push_back(m);
+    keep_minimum(std::move(m));
   }
-  if (out.empty())
-    throw std::runtime_error("All composition minimisation starts failed for " +
-                             ph.material->get_name() + ".");
+  if (out.empty()) {
+    // A singular SQP step can stall every start on a composition face.
+    // Search the same feasible region without derivatives in that case.
+    for (const auto &seed : seeds) {
+      try {
+        keep_minimum(minimize(index, mu, seed.second, true));
+      } catch (const std::runtime_error &error) {
+        if (settings.verbose)
+          std::cerr << "Derivative-free minimum failed for "
+                    << ph.material->get_name() << ": " << error.what() << '\n';
+      }
+    }
+    if (out.empty())
+      throw std::runtime_error(
+          "All composition minimisation starts failed for " +
+          ph.material->get_name() + ".");
+  }
   std::sort(out.begin(), out.end(), [](auto &left, auto &right) {
     return left.affinity < right.affinity;
   });
@@ -1851,11 +1907,34 @@ WorkState Engine::stable(double p, double t) {
               it->amount += lp.amounts[j];
             }
           }
-        if (clusters.size() >
-            static_cast<std::size_t>(settings.max_phase_instances))
-          throw std::runtime_error(
-              "More coexisting solution instances required; "
-              "increase max_phase_instances.");
+        while (clusters.size() >
+               static_cast<std::size_t>(settings.max_phase_instances)) {
+          // Distant LP vertices can seed the same Gibbs basin. Combine those
+          // seeds at fixed bulk composition before enforcing the copy limit.
+          const auto &solution = phases[i].solution;
+          auto first = clusters.end(), second = clusters.end();
+          for (auto left = clusters.begin();
+               left != clusters.end() && second == clusters.end(); ++left)
+            for (auto right = left + 1; solution && right != clusters.end();
+                 ++right)
+              if (same_composition_basin(burnman::utils::checked_int(i),
+                                         left->composition, right->composition,
+                                         p, t)) {
+                first = left;
+                second = right;
+                break;
+              }
+          if (second == clusters.end())
+            throw std::runtime_error(
+                "More coexisting solution instances required; "
+                "increase max_phase_instances.");
+          const double amount = first->amount + second->amount;
+          first->composition = (first->amount * first->composition +
+                                second->amount * second->composition) /
+                               amount;
+          first->amount = amount;
+          clusters.erase(second);
+        }
         std::sort(
             clusters.begin(), clusters.end(), [](auto &first, auto &second) {
               for (Eigen::Index j = 0; j < first.composition.size(); ++j) {
@@ -1935,9 +2014,10 @@ WorkState Engine::stable(double p, double t) {
         std::cerr << "LP " << iteration << " P=" << p << " T=" << t
                   << " affinity=" << worst << " compounds=" << compounds.size()
                   << '\n';
-      // Periodically polish the current assemblage with Newton. Accept only
-      // its fully validated mass balance, reaction residual and stability.
-      if (iteration % 10 == 9 && worst < -settings.affinity_tolerance * .1) {
+      // Polish periodically and when the mesh cannot add a distinct minimum.
+      // Accept only a solution that passes the full equilibrium checks.
+      if ((iteration % 10 == 9 || !added) &&
+          worst < -settings.affinity_tolerance * .1) {
         try {
           auto equilibrium = equilibrate_lp(settings.amount_tolerance);
           if (equilibrium.state.success)

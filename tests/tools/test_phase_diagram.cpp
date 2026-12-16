@@ -374,6 +374,15 @@ TEST_CASE("P-T equilibration compares both warm assemblages by Gibbs energy",
                             : from_high.ids;
   CHECK(engine.stable_at(target, &low, &high).ids == expected);
   CHECK(engine.stable_at(target, &high, &low).ids == expected);
+
+  // With only the low-temperature warm start, Gibbs discovery must still
+  // find the other polymorph just beyond coexistence.
+  const Eigen::Vector2d weak_target(7.e9, 950.001);
+  auto weak = engine.fixed_at(low.ids, low.state.phases, weak_target);
+  REQUIRE(weak.state.success);
+  CHECK(weak.state.minimum_affinity > -.2);
+  CHECK(weak.state.minimum_affinity < -1.e-5);
+  CHECK(engine.stable_at(weak_target, &low).ids == high.ids);
 }
 
 TEST_CASE("P-T correction rejects the saved pyrolite garnet saddle",
@@ -596,6 +605,25 @@ TEST_CASE("Reaction continuation preserves zero-amount solution branches",
   ps::detail::Engine flat({{"Mg", .5}, {"Fe", .5}, {"O", 1.}}, {ideal}, {});
   CHECK(ps::detail::same_solution_branches(flat, {reference}, {switched}, 1.e9,
                                            0.));
+}
+
+TEST_CASE("Gibbs mesh combines ideal solution vertices at zero temperature",
+          "[phase_diagram]") {
+  namespace ps = phase_diagrams;
+  auto oxide = std::make_shared<Solution>();
+  oxide->set_solution_model(std::make_shared<solution_models::IdealSolution>(
+      types::PairedEndmemberList{{*minerals::SLB_2024::pe(), "[Mg]O"},
+                                 {*minerals::SLB_2024::wu(), "[Fe]O"}}));
+  ps::Settings settings;
+  settings.max_phase_instances = 1;
+  const auto state = ps::stable_equilibrium({{"Mg", .7}, {"Fe", .3}, {"O", 1.}},
+                                            {oxide}, 5.e9, 0., settings);
+  INFO(state.message);
+  REQUIRE(state.success);
+  REQUIRE(state.phases.size() == 1);
+  CHECK_THAT(state.phases.front().composition[0],
+             Catch::Matchers::WithinAbs(.7, 1.e-10));
+  CHECK(state.mass_balance_error <= settings.mass_balance_tolerance);
 }
 
 TEST_CASE("Saved pyrolite reaction changes akimotoite composition branch",
@@ -1087,6 +1115,7 @@ TEST_CASE("Parallel-line removal needs thermodynamic evidence of instability",
 TEST_CASE("A replacement overtrace cannot join two reactions across a junction",
           "[phase_diagram]") {
   namespace ps = phase_diagrams;
+  const bool on_frame = GENERATE(false, true);
   ps::Result result;
   result.section.type = ps::DiagramType::PT;
   result.settings.max_phase_instances = 1;
@@ -1095,7 +1124,7 @@ TEST_CASE("A replacement overtrace cannot join two reactions across a junction",
   for (int id = 0; id < 3; ++id) {
     ps::Node node;
     node.id = id;
-    node.kind = id == 1 ? "junction" : "domain_edge";
+    node.kind = on_frame && id != 1 ? "domain_edge" : "junction";
     node.pressure = .4 + .1 * id;
     node.temperature = .5 * id;
     if (id == 1)

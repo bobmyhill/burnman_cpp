@@ -300,11 +300,13 @@ Tracer::correct_field_section(const FieldPolygon &polygon, Eigen::Index axis,
                                    engine.settings.node_tolerance);
       weights[axis] = 1. / range[axis];
       allowance[axis] = accuracy[axis];
+      // A frozen solution composition can put a reaction on the wrong side
+      // of its neighbour. Use the tighter corrector to reopen active faces.
       for (const auto *warm :
            {&line.points[k - 1].phases, &line.points[k].phases})
         try {
           if (auto point = boundary_point_at(engine, line, *warm, target,
-                                             weights, allowance)) {
+                                             weights, allowance, 1.e-4)) {
             cuts.push_back(
                 {static_cast<std::size_t>(id), k, std::move(*point)});
             break;
@@ -320,6 +322,48 @@ Tracer::correct_field_section(const FieldPolygon &polygon, Eigen::Index axis,
   return cuts;
 }
 
+void Tracer::insert_field_cuts(std::vector<FieldCut> cuts, Eigen::Index axis) {
+  const auto accuracy =
+      equilibrium_coordinate_tolerance(result.section.type, range);
+  // Insert from the end of each boundary to keep saved segment indices valid.
+  std::sort(cuts.begin(), cuts.end(), [&](const auto &a, const auto &b) {
+    if (std::tie(a.line, a.segment) != std::tie(b.line, b.segment))
+      return std::tie(a.line, a.segment) > std::tie(b.line, b.segment);
+    const auto &points = result.boundaries[a.line].points;
+    const bool increasing = coordinates(points[a.segment])[axis] >
+                            coordinates(points[a.segment - 1])[axis];
+    return increasing ? coordinates(a.point)[axis] > coordinates(b.point)[axis]
+                      : coordinates(a.point)[axis] < coordinates(b.point)[axis];
+  });
+  for (auto &cut : cuts) {
+    auto &points = result.boundaries[cut.line].points;
+    if (std::none_of(points.begin(), points.end(), [&](const auto &saved) {
+          return ((coordinates(saved) - coordinates(cut.point))
+                      .cwiseAbs()
+                      .array() <= accuracy.array())
+              .all();
+        }))
+      points.insert(points.begin() + static_cast<std::ptrdiff_t>(cut.segment),
+                    std::move(cut.point));
+  }
+}
+
+void Tracer::align_field_perimeter(const FieldPolygon &polygon,
+                                   Eigen::Index axis) {
+  // Different chord sampling can invert a thin, closed perimeter.
+  // Correct each side at the saved coordinates of the other sides.
+  std::set<double> slices;
+  for (int id : polygon.boundary_ids)
+    for (const auto &p :
+         result.boundaries.at(static_cast<std::size_t>(id)).points)
+      slices.insert(coordinates(p)[axis]);
+  std::vector<FieldCut> cuts;
+  for (double slice : slices)
+    for (auto &cut : correct_field_section(polygon, axis, slice))
+      cuts.push_back(std::move(cut));
+  insert_field_cuts(std::move(cuts), axis);
+}
+
 void Tracer::verify_field_interiors() {
   if (result.section.type != DiagramType::PT)
     return;
@@ -333,6 +377,12 @@ void Tracer::verify_field_interiors() {
         polygon.phases.empty() || polygon.is_provisional ||
         polygon.boundary_ids.empty())
       continue;
+    const Eigen::Vector2d low = polygon.vertices.colwise().minCoeff(),
+                          high = polygon.vertices.colwise().maxCoeff();
+    Eigen::Index axis;
+    ((high - low).cwiseQuotient(range)).maxCoeff(&axis);
+    if (polygon.has_unresolved_interior && polygon.has_closed_reaction_ring)
+      align_field_perimeter(polygon, axis);
     struct Start {
       double distance;
       PhaseStates phases;
@@ -425,27 +475,26 @@ void Tracer::verify_field_interiors() {
       add_sample(independent.state);
       continue;
     }
-    const Eigen::Vector2d low = polygon.vertices.colwise().minCoeff(),
-                          high = polygon.vertices.colwise().maxCoeff();
-    Eigen::Index axis;
-    ((high - low).cwiseQuotient(range)).maxCoeff(&axis);
     bool below_accuracy = false;
     // A strip can be unresolved on fixed-P cuts yet have a resolvable width
     // in pressure. Try both coordinates before treating its interior as below
     // the solver's accuracy; the dominant drawing axis is only a first choice.
-    auto verify_sections = [&](Eigen::Index fixed_axis) {
+    auto verify_sections = [&](Eigen::Index fixed_axis,
+                               std::initializer_list<double> fractions) {
       const Eigen::Index other = 1 - fixed_axis;
-      for (double slice :
-           {polygon.label_position[fixed_axis],
-            low[fixed_axis] + .25 * (high[fixed_axis] - low[fixed_axis]),
-            low[fixed_axis] + .5 * (high[fixed_axis] - low[fixed_axis]),
-            low[fixed_axis] + .75 * (high[fixed_axis] - low[fixed_axis])}) {
+      for (double fraction : fractions) {
+        const double slice =
+            fraction == 0. ? polygon.label_position[fixed_axis]
+                           : low[fixed_axis] + fraction * (high[fixed_axis] -
+                                                           low[fixed_axis]);
         auto cuts = correct_field_section(polygon, fixed_axis, slice);
         for (std::size_t k = 1; k < cuts.size(); ++k) {
           auto &a = cuts[k - 1], &b = cuts[k];
           const Eigen::Vector2d left = coordinates(a.point),
                                 right = coordinates(b.point);
-          if (right[other] - left[other] <= accuracy[other] * 4.) {
+          // Leave one coordinate tolerance between the midpoint and each
+          // independently corrected reaction.
+          if (right[other] - left[other] <= accuracy[other] * 2.) {
             below_accuracy = true;
             continue;
           }
@@ -456,32 +505,20 @@ void Tracer::verify_field_interiors() {
             continue;
           // Insert independently solved boundary states at the same section.
           // Their midpoint is now inside the drawing as well as the field.
-          std::array<FieldCut *, 2> insertions{&a, &b};
-          std::sort(insertions.begin(), insertions.end(),
-                    [](const auto *first, const auto *second) {
-                      return std::tie(first->line, first->segment) >
-                             std::tie(second->line, second->segment);
-                    });
-          for (auto *cut : insertions) {
-            auto &points = result.boundaries[cut->line].points;
-            if (std::none_of(
-                    points.begin(), points.end(), [&](const auto &saved) {
-                      return ((coordinates(saved) - coordinates(cut->point))
-                                  .cwiseAbs()
-                                  .array() <= accuracy.array())
-                          .all();
-                    }))
-              points.insert(points.begin() +
-                                static_cast<std::ptrdiff_t>(cut->segment),
-                            cut->point);
-          }
+          insert_field_cuts({std::move(a), std::move(b)}, fixed_axis);
           add_sample(*state);
           return true;
         }
       }
       return false;
     };
-    if (!verify_sections(axis) && !verify_sections(1 - axis)) {
+    // A narrow field can have a verifiable interior close to a junction.
+    // Check there only after the central sections found a sub-resolution gap.
+    if (!verify_sections(axis, {0., .25, .5, .75}) &&
+        !verify_sections(1 - axis, {0., .25, .5, .75}) &&
+        !(below_accuracy &&
+          (verify_sections(axis, {.05, .95, .01, .99}) ||
+           verify_sections(1 - axis, {.05, .95, .01, .99})))) {
       State failed;
       failed.pressure = polygon.label_position[0];
       failed.temperature = polygon.label_position[1];
@@ -524,6 +561,8 @@ void Tracer::repair_field_graph() {
   for (int pass = 0; pass < 4; ++pass) {
     const auto before = point_count();
     repair_field_perimeters();
+    if (!engine.direct_coordinates())
+      separate_junctions(true);
     const auto after = point_count();
     if (engine.settings.verbose)
       std::cerr << "Field repair pass " << pass + 1 << "/4: " << before
@@ -625,6 +664,25 @@ Result Tracer::certify_result() {
   verify_field_interiors();
   detail::verify_critical_endpoints(result, engine);
   detail::recover_boundary_labels(result);
+  // An interior witness can expose a clockwise field that was absent from
+  // the drawing before verification. Align its perimeter before certification.
+  auto align_unresolved_perimeters = [&](bool transverse) {
+    bool resampled = false;
+    for (const auto &polygon : field_polygons(result).polygons)
+      if (polygon.has_unresolved_interior && polygon.has_closed_reaction_ring &&
+          !polygon.is_provisional && polygon.sample_index >= 0) {
+        const Eigen::Vector2d span = polygon.vertices.colwise().maxCoeff() -
+                                     polygon.vertices.colwise().minCoeff();
+        Eigen::Index axis;
+        span.cwiseQuotient(range).maxCoeff(&axis);
+        align_field_perimeter(polygon, transverse ? 1 - axis : axis);
+        resampled = true;
+      }
+    return resampled;
+  };
+  if (result.section.type == DiagramType::PT &&
+      align_unresolved_perimeters(false))
+    align_unresolved_perimeters(true);
   // A sub-resolution drawing does not invalidate a label established by
   // stable reactions meeting at common vertices without intervening curves.
   detail::verify_field_perimeters(result, engine);
