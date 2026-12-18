@@ -23,6 +23,7 @@
 #include <cmath>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <set>
 
@@ -482,14 +483,69 @@ bool same_present_phases(const Engine &engine, const BoundaryPoint &first,
          engine.canonical_ids(present_phase_ids(second.phases, tolerance));
 }
 
-// Proximity proposes duplicate junctions; their independently constrained
-// equilibria must agree at the native solver's accuracy before joining them.
+// Different phase amounts can describe a single P–T equilibrium. Keep the
+// phase compositions fixed when testing whether both sets of phases can
+// balance the bulk.
+bool supports_phase_amounts(const Engine &engine, const BoundaryPoint &point,
+                            const BoundaryPoint &endpoint) {
+  if (point.phases.size() != endpoint.phases.size() ||
+      !same_phase_compositions(point.phases, endpoint.phases,
+                               engine.settings.composition_tolerance,
+                               engine.settings.amount_tolerance))
+    return false;
+  auto phases = endpoint.phases;
+  const auto present =
+      present_phase_ids(phases, engine.settings.amount_tolerance);
+  return seed_phase_compositions(phases, point.phases) &&
+         reaction_seed_amounts(engine, present, phases, -1).has_value();
+}
+
+bool satisfies_junction_zeros(const Engine &engine, const Node &node,
+                              const BoundaryPoint &point) {
+  const auto zeros =
+      zero_phases_at(node, point.phases, engine.settings.max_phase_instances);
+  const auto present =
+      present_phase_ids(point.phases, engine.settings.amount_tolerance);
+  return zeros.size() == 2 &&
+         std::none_of(zeros.begin(), zeros.end(), [&](int id) {
+           return std::find(present.begin(), present.end(), id) !=
+                  present.end();
+         });
+}
+
+// Use solved boundary states to identify alternate representations of a
+// junction or frame vertex.
 void join_duplicate_junctions(Result &result, Engine &engine) {
   if (has_composition_axis(result.section.type))
     return;
   const auto ranges = result.coordinate_ranges();
   const Eigen::Vector2d range(ranges[0][1] - ranges[0][0],
                               ranges[1][1] - ranges[1][0]);
+  const bool pt = result.section.type == DiagramType::PT;
+  auto distance = [&](const auto &a, const auto &b) {
+    return (diagram_coordinates(a, result.section.type) -
+            diagram_coordinates(b, result.section.type))
+        .cwiseQuotient(range)
+        .norm();
+  };
+  auto coincident = [&](const auto &a, const auto &b) {
+    const auto x = diagram_coordinates(a, result.section.type),
+               y = diagram_coordinates(b, result.section.type);
+    const Eigen::Vector2d scale =
+        range.cwiseMax(x.cwiseAbs()).cwiseMax(y.cwiseAbs());
+    const double roundoff = 256. * std::numeric_limits<double>::epsilon();
+    return ((x - y).cwiseAbs().array() <= roundoff * scale.array()).all();
+  };
+  std::map<int, std::vector<const BoundaryPoint *>> endpoints;
+  std::map<std::pair<int, int>, std::vector<const Boundary *>> bridges;
+  if (pt)
+    for (const auto &line : result.boundaries)
+      if (line.points.size() >= 2) {
+        endpoints[line.start_node].push_back(&line.points.front());
+        endpoints[line.end_node].push_back(&line.points.back());
+        if (line.start_node >= 0 && line.end_node >= 0)
+          bridges[std::minmax(line.start_node, line.end_node)].push_back(&line);
+      }
   std::map<int, int> aliases;
   std::set<std::pair<int, int>> checked;
   auto node = [&](int id) {
@@ -498,26 +554,70 @@ void join_duplicate_junctions(Result &result, Engine &engine) {
     return id;
   };
   auto compare = [&](const Node &a, const Node &z) {
-    if (a.kind != "junction" || z.kind != "junction" ||
+    if (a.kind != z.kind ||
+        (a.kind != "junction" && !(pt && a.kind == "domain_edge")) ||
         engine.canonical_ids(a.assemblage) !=
             engine.canonical_ids(z.assemblage) ||
-        ((diagram_coordinates(a, result.section.type) -
-          diagram_coordinates(z, result.section.type))
-             .cwiseQuotient(range))
-                .norm() > engine.settings.node_tolerance)
-      return;
-    // A near-singular solvus junction can be recorded with the two solution
-    // copies interchanged. Still require independent, coincident roots below.
-    if ((a.pt_nullity != 0 || z.pt_nullity != 0) &&
-        (engine.direct_coordinates() ||
-         engine.canonical_ids(a.zero_phases) !=
-             engine.canonical_ids(z.zero_phases)))
+        distance(a, z) > engine.settings.node_tolerance)
       return;
     if (!checked.emplace(std::min(a.id, z.id), std::max(a.id, z.id)).second)
       return;
-    if (node(a.id) == node(z.id))
+    const int x = node(a.id), y = node(z.id);
+    if (x == y)
       return;
     try {
+      if (pt) {
+        const auto bridge = bridges.find(std::minmax(a.id, z.id));
+        for (const auto *left : endpoints[a.id])
+          for (const auto *right : endpoints[z.id]) {
+            if (left->phases.size() != a.assemblage.size() ||
+                right->phases.size() != z.assemblage.size())
+              continue;
+            // Compare the solved endpoints. A retraced arm can reach the
+            // shared equilibrium more accurately than the saved node. Two
+            // reactions can also meet at one frame vertex with different
+            // limiting phase compositions.
+            if (coincident(*left, *right) &&
+                (a.kind == "domain_edge" ||
+                 same_phase_compositions(left->phases, right->phases,
+                                         engine.settings.composition_tolerance,
+                                         engine.settings.amount_tolerance))) {
+              if (distance(a, *left) <= distance(z, *right))
+                aliases[y] = x;
+              else
+                aliases[x] = y;
+              return;
+            }
+            if (a.kind != "junction" || a.pt_nullity != 0 ||
+                z.pt_nullity != 0 || bridge == bridges.end() ||
+                !coincident(a, *left) || !coincident(z, *right) ||
+                same_present_phases(engine, *left, *right) ||
+                !satisfies_junction_zeros(engine, a, *left) ||
+                !satisfies_junction_zeros(engine, z, *right))
+              continue;
+            // A replacement can have different phase amounts at one P–T.
+            // Require both assemblages to balance along the entire bridge.
+            for (const auto *line : bridge->second)
+              if (std::all_of(
+                      line->points.begin(), line->points.end(),
+                      [&](const auto &point) {
+                        return distance(a, point) <=
+                                   engine.settings.node_tolerance &&
+                               supports_phase_amounts(engine, point, *left) &&
+                               supports_phase_amounts(engine, point, *right);
+                      })) {
+                aliases[std::max(x, y)] = std::min(x, y);
+                return;
+              }
+          }
+      }
+      // A near-singular solvus junction can be recorded with the two solution
+      // copies interchanged. Still require independent, coincident roots.
+      if (a.kind != "junction" || ((a.pt_nullity != 0 || z.pt_nullity != 0) &&
+                                   (engine.direct_coordinates() ||
+                                    engine.canonical_ids(a.zero_phases) !=
+                                        engine.canonical_ids(z.zero_phases))))
+        return;
       auto first = junction_states(result.boundaries, a),
            last = junction_states(result.boundaries, z);
       if (first.size() != a.assemblage.size() ||
@@ -564,17 +664,14 @@ void join_duplicate_junctions(Result &result, Engine &engine) {
         if (!share_composition_faces(first, last) || !equivalent(first, last))
           return;
       }
-      const int x = node(a.id), y = node(z.id);
-      if (x != y)
-        aliases[std::max(x, y)] = std::min(x, y);
+      aliases[std::max(x, y)] = std::min(x, y);
     } catch (const std::exception &error) {
       if (engine.settings.verbose)
         std::cerr << "Junction comparison: " << error.what() << '\n';
     }
   };
-  // Separate recovered arms need not have a saved bridge or the same imposed
-  // zero phases. The independent roots above, including plotted S/V, decide
-  // whether these are two representations of the same equilibrium event.
+  // Recovered arms can share an equilibrium without a saved bridge or the
+  // same imposed zero phases.
   const auto active = active_boundary_nodes(result);
   for (auto first = active.begin(); first != active.end(); ++first)
     for (auto last = std::next(first); last != active.end(); ++last)
