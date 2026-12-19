@@ -1174,6 +1174,75 @@ TEST_CASE("A replacement overtrace cannot join two reactions across a junction",
   CHECK(ps::detail::reaction_overtraces(result).empty());
 }
 
+TEST_CASE("An invariant P-T junction can have different limiting assemblages",
+          "[phase_diagram]") {
+  namespace ps = phase_diagrams;
+  auto base = minerals::HGP_2018_ds633::per();
+  auto hot = std::make_shared<Mineral>(make_combined_mineral(
+      {*base}, Eigen::ArrayXd::Ones(1), {22500., 20., -.5e-6}, "hot"));
+  auto dense = std::make_shared<Mineral>(make_combined_mineral(
+      {*base}, Eigen::ArrayXd::Ones(1), {5000., 0., -1.e-6}, "dense"));
+  ps::Result result;
+  result.settings.max_phase_instances = 1;
+  result.pressure_range = {1.e9, 15.e9};
+  result.temperature_range = {800., 1200.};
+  ps::detail::Engine engine({{"Mg", 1.}, {"O", 1.}}, {base, hot, dense},
+                            result.settings);
+  engine.pressure_bounds = result.pressure_range;
+  engine.temperature_bounds = result.temperature_range;
+
+  for (int present : {0, 1}) {
+    ps::Node junction;
+    junction.id = present * 2;
+    junction.kind = "junction";
+    junction.pressure = 5.e9 + .01 * present;
+    junction.temperature = 1000.;
+    junction.gibbs_variance = junction.pt_nullity = 0;
+    junction.assemblage = {0, 1, 2};
+    junction.zero_phases = {1 - present, 2};
+    auto frame = junction;
+    frame.id++;
+    frame.kind = "domain_edge";
+    frame.pressure = present ? 13.e9 : 5.e9;
+    frame.temperature = present ? 1200. : 800.;
+    frame.gibbs_variance = 1;
+    frame.assemblage = {present, 2};
+    frame.zero_phases = {2};
+    result.nodes.push_back(junction);
+    result.nodes.push_back(frame);
+
+    ps::Boundary arm;
+    arm.id = present;
+    arm.start_node = junction.id;
+    arm.end_node = frame.id;
+    arm.termination = "junction; domain edge";
+    arm.reaction_kind = ps::ReactionKind::replacement;
+    arm.zero_phase = 2;
+    arm.assemblage = frame.assemblage;
+    arm.side_a = {present};
+    arm.side_b = {2};
+    for (const auto &node : {junction, frame}) {
+      ps::BoundaryPoint point;
+      point.pressure = node.pressure;
+      point.temperature = node.temperature;
+      for (int id : node.assemblage) {
+        ps::PhaseState phase;
+        phase.id = phase.candidate_index = id;
+        phase.amount = id == present ? 1. : 0.;
+        phase.composition = Eigen::VectorXd::Ones(1);
+        point.phases.push_back(std::move(phase));
+      }
+      arm.points.push_back(std::move(point));
+    }
+    result.boundaries.push_back(std::move(arm));
+  }
+
+  ps::detail::repair_field_boundaries(
+      result, engine, [](auto &) {}, [](auto &, std::size_t) { return false; });
+  REQUIRE(result.boundaries.size() == 2);
+  CHECK(result.boundaries[0].start_node == result.boundaries[1].start_node);
+}
+
 TEST_CASE("Shared composition faces retain independent limiting populations",
           "[phase_diagram]") {
   namespace ps = phase_diagrams;
