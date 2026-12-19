@@ -2690,9 +2690,11 @@ void Tracer::reconcile_boundaries(bool transfer_labels_only) {
   auto returns_to_node = [](const Boundary &line) {
     return line.start_node >= 0 && line.start_node == line.end_node;
   };
-  auto nearby_frame_ends = [&](int first, int second) {
+  auto compatible_ends = [&](int first, int second) {
     if (first < 0 || second < 0)
       return false;
+    if (first == second)
+      return true;
     const auto &a = result.nodes[static_cast<std::size_t>(first)],
                &b = result.nodes[static_cast<std::size_t>(second)];
     return a.kind == "domain_edge" && b.kind == "domain_edge" &&
@@ -2739,17 +2741,18 @@ void Tracer::reconcile_boundaries(bool transfer_labels_only) {
       bool uncertain = ambiguous_boundary(line) || ambiguous_boundary(old);
       const bool univariant =
           univariant_reaction(line, result) && univariant_reaction(old, result);
-      // Alternate zero phases of one replacement can reach the frame at
-      // the same places. Use those endpoints only to propose a curve match.
+      // Alternate zero phases can trace the same replacement from a shared
+      // junction to separately solved frame endpoints. The endpoint match
+      // only proposes a duplicate; the curve comparison still verifies it.
       if (!same_ends && same_sides && univariant &&
           line.reaction_kind == ReactionKind::replacement &&
           old.reaction_kind == ReactionKind::replacement) {
         same_ends = (old.side_a == line.side_a &&
-                     nearby_frame_ends(old.start_node, line.start_node) &&
-                     nearby_frame_ends(old.end_node, line.end_node)) ||
+                     compatible_ends(old.start_node, line.start_node) &&
+                     compatible_ends(old.end_node, line.end_node)) ||
                     (old.side_a == line.side_b &&
-                     nearby_frame_ends(old.start_node, line.end_node) &&
-                     nearby_frame_ends(old.end_node, line.start_node));
+                     compatible_ends(old.start_node, line.end_node) &&
+                     compatible_ends(old.end_node, line.start_node));
       }
       if ((!same_sides && !uncertain && !univariant) || !same_ends ||
           old.assemblage != line.assemblage)
