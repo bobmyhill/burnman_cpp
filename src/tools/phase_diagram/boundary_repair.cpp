@@ -646,9 +646,17 @@ void join_duplicate_junctions(Result &result, Engine &engine) {
                                      engine.settings.composition_tolerance,
                                      engine.settings.amount_tolerance))
           return false;
-        if (result.section.type == DiagramType::PT &&
-            !same_present_phases(engine, *left, *right))
-          return false;
+        if (pt && !same_present_phases(engine, *left, *right)) {
+          // An invariant can have several feasible reaction extents at the
+          // same intensive state. The two independent zero-phase solves
+          // must satisfy their own constraints and share the same phase
+          // compositions and feasible bulk balances.
+          return a.gibbs_variance == 0 && z.gibbs_variance == 0 &&
+                 satisfies_junction_zeros(engine, a, *left) &&
+                 satisfies_junction_zeros(engine, z, *right) &&
+                 supports_phase_amounts(engine, *left, *right) &&
+                 supports_phase_amounts(engine, *right, *left);
+        }
         return true;
       };
       auto compatible = first;
