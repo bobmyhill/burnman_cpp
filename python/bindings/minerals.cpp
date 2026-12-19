@@ -1537,6 +1537,7 @@ void bind_minerals(py::module_ &m) {
   SLB_2011_ZSB_2013.def("fe_bridgmanite",
                         &minerals::SLB_2011_ZSB_2013::fe_bridgmanite);
   auto SLB_2022 = catalog.def_submodule("SLB_2022");
+  SLB_2022.attr("phase_aliases") = minerals::SLB_2022::phase_aliases();
   SLB_2022.def("ab", &minerals::SLB_2022::ab);
   SLB_2022.def("al", &minerals::SLB_2022::al);
   SLB_2022.def("alpv", &minerals::SLB_2022::alpv);
@@ -2012,6 +2013,8 @@ void bind_minerals(py::module_ &m) {
   auto SLB_2022_nonnegative_endmembers = catalog.def_submodule(
       "SLB_2022_nonnegative_endmembers",
       "SLB models with nonnegative endmember amounts in equilibrium.");
+  SLB_2022_nonnegative_endmembers.attr("phase_aliases") =
+      minerals::SLB_2022::phase_aliases();
   SLB_2022_nonnegative_endmembers.def(
       "ab", &minerals::SLB_2022_nonnegative_endmembers::ab);
   SLB_2022_nonnegative_endmembers.def(
