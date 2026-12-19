@@ -700,22 +700,24 @@ void join_duplicate_junctions(Result &result, Engine &engine) {
 // A failed corrector can leave a short continuation past an independently
 // verified phase-entry junction. Check whether that entering phase already
 // lowers the energy at the unfinished end before trimming the continuation.
-bool metastable_overrun(Engine &engine, const Boundary &line, const Node &node,
-                        const BoundaryPoint &end,
-                        const Eigen::Vector2d &range) {
+enum class Overrun { unverified, lower_energy, phase_entry };
+
+Overrun metastable_overrun(Engine &engine, const Boundary &line,
+                           const Node &node, const BoundaryPoint &end,
+                           const Eigen::Vector2d &range) {
   if (engine.direct_coordinates() || !engine.free_vectors.empty() ||
       ((diagram_coordinates(end, engine.section.type) -
         diagram_coordinates(node, engine.section.type))
            .cwiseQuotient(range)
            .norm() > 2. * engine.settings.node_tolerance))
-    return false;
+    return Overrun::unverified;
   auto present = engine.canonical_ids(line.assemblage);
   auto event = engine.canonical_ids(node.assemblage);
   std::vector<int> entering;
   std::set_difference(event.begin(), event.end(), present.begin(),
                       present.end(), std::back_inserter(entering));
   if (entering.size() != 1 || event.size() != present.size() + 1)
-    return false;
+    return Overrun::unverified;
   try {
     auto a = engine.make_at(line.assemblage, end.phases,
                             diagram_coordinates(end, engine.section.type),
@@ -723,19 +725,77 @@ bool metastable_overrun(Engine &engine, const Boundary &line, const Node &node,
     const int base = entering.front() / engine.settings.max_phase_instances;
     engine.set_pt(end.pressure, end.temperature);
     const auto minima = engine.minima(base, engine.potentials(*a));
+    if (minima.empty())
+      return Overrun::unverified;
     const auto &minimum = minima.front();
-    return minimum.affinity < -std::max(1.e-7, 10. * reaction_residual(*a)) &&
-           std::none_of(
-               end.phases.begin(), end.phases.end(),
-               [&](const PhaseState &phase) {
-                 return phase.candidate_index == base &&
-                        !engine.distinct_compositions(base, phase.composition,
-                                                      minimum.p, end.pressure,
-                                                      end.temperature);
-               });
+    if (!(minimum.affinity < -std::max(1.e-7, 10. * reaction_residual(*a))))
+      return Overrun::unverified;
+    const bool distinct = std::none_of(
+        end.phases.begin(), end.phases.end(), [&](const PhaseState &phase) {
+          return phase.candidate_index == base &&
+                 !engine.distinct_compositions(base, phase.composition,
+                                               minimum.p, end.pressure,
+                                               end.temperature);
+        });
+    return distinct ? Overrun::phase_entry : Overrun::lower_energy;
   } catch (const std::exception &) {
-    return false;
+    return Overrun::unverified;
   }
+}
+
+bool invalid_inverse_arc(const Result &result, Engine &engine,
+                         const Boundary &line, const Eigen::Vector2d &range) {
+  if (engine.direct_coordinates() || line.zero_phase < 0 ||
+      line.points.size() < 2)
+    return false;
+  const auto type = result.section.type;
+  const auto accuracy = equilibrium_coordinate_tolerance(type, range);
+  auto reaches = [&](const BoundaryPoint &point, int id) {
+    const auto &node = result.nodes.at(static_cast<std::size_t>(id));
+    return ((diagram_coordinates(point, type) - diagram_coordinates(node, type))
+                .cwiseAbs()
+                .array() <= accuracy.array())
+        .all();
+  };
+  const auto &first = line.points.front(), &last = line.points.back();
+  const auto start = diagram_coordinates(first, type);
+  // Splitting at a verified junction can leave two copies of that point
+  // attached to different nodes. Such a segment never reached the other node.
+  if (line.start_node >= 0 && line.end_node >= 0 &&
+      line.start_node != line.end_node &&
+      (!reaches(first, line.start_node) || !reaches(last, line.end_node)) &&
+      std::all_of(line.points.begin(), line.points.end(), [&](const auto &p) {
+        return (diagram_coordinates(p, type) - start)
+                   .cwiseQuotient(range)
+                   .norm() <= 64. * std::numeric_limits<double>::epsilon();
+      }))
+    return true;
+
+  // An unfinished arm can leave a junction on a metastable continuation.
+  // Require lower energy along the arm and a distinct entering minimum
+  // somewhere on it. Near a solvus the minima can be hard to separate.
+  const auto [back, forward] = boundary_statuses(line);
+  auto metastable_stub = [&](int id, const BoundaryPoint &endpoint) {
+    if (id < 0 || !reaches(endpoint, id))
+      return false;
+    const auto &node = result.nodes.at(static_cast<std::size_t>(id));
+    if (node.kind != "junction")
+      return false;
+    bool phase_entry = false;
+    for (const auto &point : line.points)
+      if (!reaches(point, id)) {
+        const auto evidence =
+            metastable_overrun(engine, line, node, point, range);
+        if (evidence == Overrun::unverified)
+          return false;
+        phase_entry = phase_entry || evidence == Overrun::phase_entry;
+      }
+    return phase_entry;
+  };
+  return (back == "junction" && unfinished_boundary(forward) &&
+          metastable_stub(line.start_node, first)) ||
+         (forward == "junction" && unfinished_boundary(back) &&
+          metastable_stub(line.end_node, last));
 }
 
 // Curved traces can pass a saved stable node between corrector points. Locate
@@ -761,8 +821,11 @@ std::set<int> split_at_stable_nodes(Result &result, Engine &engine) {
     Boundary arc = line;
     arc.points.clear();
     auto append = [&]() {
+      if (invalid_inverse_arc(result, engine, arc, range))
+        return false;
       arc.id = burnman::utils::checked_int(result.boundaries.size());
       result.boundaries.push_back(arc);
+      return true;
     };
     if (line.points.size() < 2 || line.zero_phase < 0) {
       arc.points = line.points;
@@ -872,10 +935,10 @@ std::set<int> split_at_stable_nodes(Result &result, Engine &engine) {
               (arc.start_node == line.start_node ? back : "junction") +
               "; junction";
           if (arc.start_node >= 0 || !unfinished_boundary(back) ||
-              !metastable_overrun(engine, arc, *node, arc.points.front(),
-                                  range)) {
-            append();
-            if (result.section.type != DiagramType::PT || variance == 1)
+              metastable_overrun(engine, arc, *node, arc.points.front(),
+                                 range) != Overrun::phase_entry) {
+            if (append() &&
+                (result.section.type != DiagramType::PT || variance == 1))
               changed.insert(arc.id);
           }
           arc.start_node = node->id;
@@ -894,10 +957,9 @@ std::set<int> split_at_stable_nodes(Result &result, Engine &engine) {
         unfinished_boundary(boundary_statuses(line).second) &&
         metastable_overrun(
             engine, arc, result.nodes[static_cast<std::size_t>(arc.start_node)],
-            arc.points.back(), range))
+            arc.points.back(), range) == Overrun::phase_entry)
       continue;
-    append();
-    if (arc.start_node != line.start_node &&
+    if (append() && arc.start_node != line.start_node &&
         (result.section.type != DiagramType::PT || variance == 1))
       changed.insert(arc.id);
   }
