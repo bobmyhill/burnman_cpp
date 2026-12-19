@@ -37,7 +37,8 @@ omits chemical formulae. Its elastic and thermal properties remain available.
 Materials created from the same dataset are independent of one another.
 HP_2011_ds62.cov(), HGP_2018_ds633.cov(), HPx_ds636.cov() and HHPH_2013.cov() provide
 endmember energy covariances.
-SLB_2024.phase_aliases maps original model names to preferred plot abbreviations.
+SLB_2022.phase_aliases and SLB_2024.phase_aliases map original model names to
+preferred plot abbreviations. Their nonnegative catalogues expose the same labels.
 model_sets provides matched collections with calibration metadata, including
 the 27 active HeFESTo phases through model_sets.slb2024().
 load_dataset selects candidate models for equilibrium and phase discovery.

@@ -145,9 +145,15 @@ def test_slb2022_cell_metadata_does_not_rescale_molar_properties():
 )
 def test_slb_solution_selection(dataset, nonnegative):
     phases, metadata = minerals.load_dataset(dataset)
+    module = getattr(minerals, dataset)
     assert metadata["dataset"].rsplit(".", 1)[-1] == dataset
     names = [phase.name for phase in phases]
     assert len(names) == len(set(names))
+    assert set(names) == module.phase_aliases.keys()
+    assert module.phase_aliases[module.olivine().name] == "ol"
+    assert module.phase_aliases[module.qtz().name] == "q"
+    if dataset.startswith("SLB_2022"):
+        assert module.phase_aliases[module.crst().name] == "crst"
     solutions = [phase for phase in phases if isinstance(phase, bm.Solution)]
     assert solutions
     for phase in solutions:
@@ -158,7 +164,7 @@ def test_slb_solution_selection(dataset, nonnegative):
         else:
             assert phase.endmember_constraints is None
 
-    olivine = getattr(minerals, dataset).olivine()
+    olivine = module.olivine()
     olivine.set_composition([0.9, 0.1])
     olivine.set_state(10e9, 1200)
     np.testing.assert_allclose(

@@ -64,6 +64,7 @@ from burnman_reference import ROOT, verify_reference
 CPP_HEADER = (ROOT / "contrib/utilities/cpp_header.txt").read_text() + "\n"
 COVARIANCE_DATASETS = {"HP_2011_ds62", "HGP_2018_ds633", "HPx_ds636", "HHPH_2013"}
 NONNEGATIVE_DATASETS = ("SLB_2022", "SLB_2024")
+PHASE_ALIAS_DATASETS = {"SLB_2022", "SLB_2024"}
 
 
 def literal(value):
@@ -459,9 +460,9 @@ def main():
         functions = []
         headers = []
         bind = [f'  auto {group} = catalog.def_submodule("{group}");']
-        if group == "SLB_2024":
+        if group in PHASE_ALIAS_DATASETS:
             bind.append(
-                '  SLB_2024.attr("phase_aliases") = minerals::SLB_2024::phase_aliases();'
+                f'  {group}.attr("phase_aliases") = minerals::{group}::phase_aliases();'
             )
         aliases = {}
         for name, phase in phases:
@@ -513,7 +514,7 @@ def main():
             f'  auto {group} = catalog.def_submodule("{group}", '
             '"SLB models with nonnegative endmember amounts in equilibrium.");'
         )
-        if original == "SLB_2024":
+        if original in PHASE_ALIAS_DATASETS:
             bindings.append(
                 f'  {group}.attr("phase_aliases") = minerals::{original}::phase_aliases();'
             )
