@@ -276,3 +276,116 @@ def test_equilibrate_preserves_a_nonunit_bulk_and_returns_total_properties():
     assert assemblage.heat_capacity_p == pytest.approx(
         2.5 * solution.molar_heat_capacity_p
     )
+
+
+@pytest.mark.parametrize(
+    "limit, target, scale, expected_code",
+    [
+        (0.19, 0.10, 1.0, 0),
+        (0.19, 0.10, 10.0, 0),
+        (0.50, 0.70, 1.0, 2),
+        (0.50, 0.70, 1.0e-15, 2),
+    ],
+)
+def test_scaled_olivine_composition_limit(limit, target, scale, expected_code):
+    """Rescaling the iron limit must preserve the same equilibrium decision.
+
+    At 4 GPa and 900 K, start one mole of olivine at its upper bound on
+    Fe/(Mg + Fe). A bulk iron fraction of 10% is feasible under a 19% cap.
+    A bulk fraction of 70% must stop at a 50% cap with a constraint violation.
+    """
+    ol = bm.minerals.SLB_2011.mg_fe_olivine()
+    ol.set_composition([1.0 - limit, limit])
+    ol.endmember_constraints = scale * np.array([[limit, limit - 1.0]])
+    rock = bm.Assemblage([ol], [1.0])
+    rock.set_state(4e9, 900.0)
+    result = bm.equilibrate(
+        {"Mg": 2 * (1 - target), "Fe": 2 * target, "Si": 1.0, "O": 4.0},
+        rock,
+        [bm.PressureConstraint(4e9), bm.TemperatureConstraint(900.0)],
+    )
+    sol = result.sol_array.item()
+    assert sol.code == expected_code, sol.message
+    assert rock.get_phase(0).molar_fractions[1] == pytest.approx(min(limit, target))
+
+
+def solve_olivine_wadsleyite(pressure, iron, initial_wad, initial_fe, constraints):
+    ol = bm.minerals.SLB_2011.mg_fe_olivine()
+    wad = bm.minerals.SLB_2011.mg_fe_wadsleyite()
+    ol.set_composition([1.0 - initial_fe, initial_fe])
+    wad.set_composition([0.99 - initial_fe, initial_fe + 0.01])
+    rock = bm.Assemblage([ol, wad], [1.0 - initial_wad, initial_wad])
+    rock.set_state(pressure, 1600.0)
+    bulk = {"Mg": 2 * (1 - iron), "Fe": 2 * iron, "Si": 1.0, "O": 4.0}
+    return bm.equilibrate(bulk, rock, constraints).sol_array.item()
+
+
+@pytest.mark.parametrize(
+    "pressure, iron, initial_wad, initial_fe, expected",
+    [(10.5e9, 0.5, 0.0, 0.50, [0.47693059, 0.38089678, 0.52306941, 0.60859738])]
+    + [
+        (12e9, 0.3, fraction, 0.19, [0.43881725, 0.21544070, 0.56118275, 0.36612120])
+        for fraction in (0.0, 0.01, 0.5, 0.99, 1.0)
+    ],
+)
+def test_olivine_wadsleyite_fixed_pt(pressure, iron, initial_wad, initial_fe, expected):
+    """Recover two-phase equilibrium with pressure and temperature held fixed.
+
+    At 1600 K, the iron fraction in wadsleyite starts 0.01 above olivine's.
+    Wadsleyite starts absent at 10.5 GPa. At 12 GPa vary its initial
+    proportion from zero to one. Check each phase's mole amount and
+    Fe/(Mg + Fe), in that order.
+    """
+    sol = solve_olivine_wadsleyite(
+        pressure,
+        iron,
+        initial_wad,
+        initial_fe,
+        [bm.PressureConstraint(pressure), bm.TemperatureConstraint(1600.0)],
+    )
+    assert sol.code == 0, sol.message
+    np.testing.assert_allclose(sol.x[2:], expected, atol=1e-8)
+
+
+@pytest.mark.parametrize("initial_wad", [0.0, 0.01, 0.5, 0.99, 1.0])
+def test_olivine_wadsleyite_projected_descent(initial_wad):
+    """Follow the zero-olivine boundary to equilibrium at 12 GPa and 1600 K.
+
+    Start with iron fractions 0.50 in olivine and 0.51 in wadsleyite.
+    As in Python BurnMan, solve for pressure in GPa and temperature in
+    thousands of kelvin as two of the equations. These variables can
+    then change during projection before returning to their targets.
+    """
+    sol = solve_olivine_wadsleyite(
+        12e9,
+        0.3,
+        initial_wad,
+        0.5,
+        [
+            bm.LinearXConstraint([1e-9, 0, 0, 0, 0, 0], 12.0),
+            bm.LinearXConstraint([0, 1e-3, 0, 0, 0, 0], 1.6),
+        ],
+    )
+    assert sol.code == 0, sol.message
+    np.testing.assert_allclose(
+        sol.x, [12e9, 1600.0, 0.43881725, 0.21544070, 0.56118275, 0.36612120], atol=1e-8
+    )
+
+
+def test_fixed_pt_rejects_uphill_olivine_step():
+    """Check the local stopping decision at 12 GPa and 1600 K.
+
+    Start Mg1.4Fe0.6SiO4 entirely as wadsleyite with iron fractions of
+    0.50 in the absent olivine and 0.51 in wadsleyite. When pressure
+    and temperature stay fixed, the projected direction becomes uphill
+    along the zero-olivine boundary. The solver should stop there.
+    """
+    sol = solve_olivine_wadsleyite(
+        12e9,
+        0.3,
+        1.0,
+        0.50,
+        [bm.PressureConstraint(12e9), bm.TemperatureConstraint(1600.0)],
+    )
+    assert sol.code == 2, sol.message
+    np.testing.assert_allclose(sol.x[:3], [12e9, 1600.0, 0.0], atol=1e-12)
