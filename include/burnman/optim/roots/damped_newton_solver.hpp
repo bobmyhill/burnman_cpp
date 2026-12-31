@@ -18,7 +18,6 @@
 #include "burnman/optim/roots/damped_newton_types.hpp"
 #include <Eigen/Dense>
 #include <functional>
-#include <tuple>
 #include <utility>
 
 namespace burnman {
@@ -47,7 +46,8 @@ public:
    * @param F Objective function to solve
    * @param J Jacobian of F
    * @param linear_constraints Optional linear inequality constraints (A·x + b
-   * <= 0)
+   * <= 0). Each nonconstant inequality is divided by the largest absolute
+   * coefficient in its row before testing the initial point.
    *
    * @return DampedNewtonResult
    */
@@ -55,7 +55,6 @@ public:
   solve(const Eigen::VectorXd &x0,
         const std::function<Eigen::VectorXd(const Eigen::VectorXd &)> &F,
         const std::function<Eigen::MatrixXd(const Eigen::VectorXd &)> &J,
-        // TODO: default empty A/B or 0, -1?
         const LinearConstraints &linear_constraints = {
             Eigen::MatrixXd(0, 0), Eigen::VectorXd(0)}) const;
 
@@ -86,16 +85,16 @@ private:
   void update_lambda(DampedNewtonSolverState &state) const;
 
   /**
-   * @brief Solve a constrained Newton correction step using KKT system.
+   * @brief Solve a constrained Newton correction step using the KKT system.
    *
-   * Computes a step, `dx', that minimises the linearised residual ||J(x)·dx||
+   * Computes a correction \f$dx\f$ that minimises \f$dx^T H dx\f$
    * subject to linear equality constraints derived from the currently active
    * inequality constraints.
    *
-   * The system is solved using the KKT (Karush-Kuhn-Tucker) formulation:
+   * The Karush-Kuhn-Tucker (KKT) system is
    * \f[
    *  \begin{bmatrix}
-   *    J^T J + \alpha I & A^T \\
+   *    H & A^T \\
    *    A & 0
    *  \end{bmatrix}
    *  \begin{bmatrix}
@@ -105,58 +104,53 @@ private:
    *  =
    *  - \begin{bmatrix}
    *      0 \\
-   *      c(x)
+   *      A x + b
    *    \end{bmatrix}
    * \f]
    *
-   * where:
-   *  - \c J is the Jacobian at \c x
-   *  - \c A is the constraint Jacobian (c_prime)
-   *  - \c c(x) is the constraint evaluation
-   *  - \c \lambda are the Lagrange multipliers
-   *  - \c \alpha = \c settings.regularisation is an optional regularization
-   * parameter
+   *  - \f$H\f$ is \f$J^T J + \alpha I\f$ divided by its Frobenius norm
+   *    when that norm is nonzero.
+   *  - \f$\alpha\f$ is the regularisation parameter \c settings.regularisation.
+   *  - \f$\lambda\f$ contains the Lagrange multipliers.
    *
-   * The KKT system is solved using one of thee strategies depending on
-   * the estimated condition number of the matrix:
-   *   1. TODO: decide on strategies in Eigen
+   * The KKT system is solved by LU decomposition if well conditioned
+   * and by truncated SVD otherwise. If rounding leaves the projected point
+   * off an active boundary, the same factorisation is used for one refinement.
    *
-   * @param x Current solution vector.
-   * @param Jx Current Jacobian matrix J(x).
-   * @param c_x Values of active constraints at x.
-   * @param c_prime Jacobian of active constraints (A in Ax + b = 0).
+   * @param x Unconstrained full Newton trial point.
+   * @param J Jacobian of F at the start of the Newton step.
+   * @param A Normalised rows of the active linear constraints.
+   * @param b Corresponding normalised constraint offsets.
    *
-   * @return tuple containing:
-   *   x_new - Updated solution vector, x + dx.
-   *   lambdas - Langrange multipliers for active constraints.
-   *   condition_number - Estimated condition number of KKT matrix.
+   * @return Projected trial point, x + dx.
    */
-  std::tuple<Eigen::VectorXd, Eigen::VectorXd, double>
-  solve_subject_to_constraints(const Eigen::VectorXd &x,
-                               const Eigen::MatrixXd &Jx,
-                               const Eigen::VectorXd &c_x,
-                               const Eigen::MatrixXd &c_prime) const;
+  Eigen::VectorXd solve_subject_to_constraints(const Eigen::VectorXd &x,
+                                               const Eigen::MatrixXd &J,
+                                               const Eigen::MatrixXd &A,
+                                               const Eigen::VectorXd &b) const;
 
   /**
-   * @brief Project a trial Newton step back into feasible region
+   * @brief Project a trial Newton step back into the feasible region
    *
    * The function checks if a trial point x_j = x + lambda·dx violates any
    * linear constraints (A·x + b <= 0). If so, it computes the maximum
    * allowable step scaling factor to remain feasible, reduces lambda
    * accordingly, and updates the trial iterate.
    *
-   * The scaling factor is computed per violated constraint as
-   *   lambda_i = c_x[i] / (c_x[i] - c_x_j[i])
+   * The limiting step fraction for each violated constraint is
+   *   lambda_i = lambda · c_x[i] / (c_x[i] - c_x_j[i])
    * where c_x and c_x_j are the constraint function values at x and x_j.
-   * The smallest lambda_i is used to rescale the step to just touch the
-   * first violated constraint.
-   * @param state Current solver state. Uses:
-   *   state.x Current solution vector
-   *   state.dx Current Newton step direction
-   *   state.lambda Current damping factor (scaled in place)
-   *   state.x_j Current trial iterate, x + lambda·dx (updated in place)
-   *   violated_constraints Sorted list given as (index, lambda_i) pairs,
-   *     in ascending order of lambda_i.
+   * Multiplying by lambda expresses each fraction relative to the full
+   * step dx. The smallest lambda_i sets the step to the first boundary.
+   *
+   * @param state Current solver state.
+   *   - state.x Current solution vector
+   *   - state.dx Current Newton step direction
+   *   - state.lambda Current damping factor (updated in place)
+   *   - state.x_j Current trial iterate, x + lambda·dx (updated in place)
+   *   - state.c_x_j Constraint values at the original trial iterate
+   *   - state.violated_constraints List of (index, lambda_i) pairs,
+   *     sorted in ascending order of lambda_i
    */
   void constrain_step_to_feasible_region(DampedNewtonSolverState &state) const;
 
@@ -166,20 +160,22 @@ private:
    * This function attempts to find a constrained Newton step when a step
    * along the standard Newton direction would violate active linear
    * inequality constraints (A·x + b <= 0).
-   * Uses the method of Lagrange multipliers, attempting to "walk along"
-   * the active constraints to remain in the feasible region while decreasing
-   * the residual norm ||F(x)||.
+   * It uses Lagrange multipliers to project the full Newton trial point
+   * onto the active boundaries. If the projected direction locally decreases
+   * the simplified Newton step norm, the solver recomputes the damping
+   * bounds and checks the new trial point against all constraints.
    *
-   * @param state Current solver state. Uses:
-   *   state.x Current solution vector
-   *   state.F Current function evaluation, F(x)
-   *   state.dx_norm L2 norm of current Newton step
-   *   state.luJ LU decomposition of the current Jacobian
-   *   state.violated_constraints List of index, fraction pairs for constraints
-   * that would be violated by the current step. state.lambda Current damping
-   * factor (scaled in place). state.dx Current Newton step direction (modified
-   * in place). state.x_j Current trial iterate, x + lambda·dx (updated in
-   * place). state.persistent_bound_violation flag set.
+   * @param state Current solver state.
+   *   - state.x Current solution vector
+   *   - state.J Current Jacobian matrix J(x)
+   *   - state.violated_constraints List of (index, limiting step fraction)
+   *     pairs. Fractions below settings.eps identify active constraints.
+   *   - state.dx Newton step direction (replaced by the projected direction)
+   *   - state.lambda_bounds Damping bounds for the projected direction
+   *   - state.lambda Current damping factor (updated in place)
+   *   - state.x_j Current trial iterate, x + lambda·dx (updated in place)
+   *   - state.persistent_bound_violation Set if the solver cannot take
+   *     a feasible step along a descent direction
    */
   void lagrangian_walk_along_constraints(DampedNewtonSolverState &state) const;
 
@@ -200,17 +196,16 @@ private:
   void check_stagnation(DampedNewtonSolverState &state) const;
 
   /**
-   * @brief Posteriori step-size control loop
+   * @brief A posteriori step-size control loop
    *
-   * Performs the posteriori step-size control loop of Deuflhard's
-   * damped Newton method.
+   * Performs Deuflhard's a posteriori step-size control for the damped
+   * Newton method.
    *
-   * After computing as trial step x_j = x + lambda·dx, this loop checks
-   * whether the simplified Newton step (dx̄_j) decreases the residual norm
-   * ||F(x)|| monotonically. If not, the damping factor lambda is reduced and
-   * the trial step is recomputed until either monotonicity is restored
-   * or the minimum lambda bound is reached. This procedure prevents divergence
-   * and stabilised the Newton iteration in highly nonlinear regions.
+   * After computing a trial point x_j = x + lambda·dx, this loop checks
+   * whether the norm of the simplified Newton step at x_j is at most
+   * the norm of the original, unconstrained Newton step. If it is larger,
+   * the damping factor lambda is reduced along the current direction
+   * until the test passes or the minimum lambda bound is reached.
    */
   void posteriori_loop(DampedNewtonSolverState &state) const;
 

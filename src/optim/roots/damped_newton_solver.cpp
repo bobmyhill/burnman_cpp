@@ -47,9 +47,30 @@ DampedNewtonResult DampedNewtonSolver::solve(
     throw std::invalid_argument(
         "Residual tolerances must match F and be positive and finite.");
 
-  // Make solution result and solver iteration state objects
+  // Use the same units for feasibility, rank and projection even when
+  // individual inequalities are multiplied by very different factors.
+  LinearConstraints normalized = linear_constraints;
+  auto &[A, b] = normalized;
+  if (A.rows() != b.size() || (A.rows() && A.cols() != x0.size()) ||
+      !A.allFinite() || !b.allFinite())
+    throw std::invalid_argument(
+        "Invalid linear constraint dimensions or values.");
+  for (Eigen::Index i = 0; i < A.rows(); ++i) {
+    const double scale = A.row(i).cwiseAbs().maxCoeff();
+    if (scale > 0.) {
+      A.row(i) /= scale;
+      b[i] /= scale;
+    } else if (b[i] > 0.) {
+      throw std::invalid_argument(
+          "A constant linear inequality is infeasible.");
+    }
+  }
+  if (A.rows() && ((A * x0 + b).array() >= settings.eps).any())
+    throw std::invalid_argument(
+        "Initial parameters violate the linear constraints.");
+
   DampedNewtonResult sol;
-  DampedNewtonSolverState state{x0, F_func, linear_constraints};
+  DampedNewtonSolverState state{x0, F_func, normalized};
   if (settings.stagnation_iterations) {
     state.progress_x = state.x;
     state.progress_F = state.F;
@@ -85,7 +106,6 @@ DampedNewtonResult DampedNewtonSolver::solve(
       break;
     }
     state.dx_norm = state.dx.norm();
-    // Get lambda_bounds from function
     state.lambda_bounds = this->settings.lambda_bounds_func(state.dx, state.x);
     state.h = state.lambda * (state.dxbar - state.dx).norm() * state.dx_norm /
               (state.dx_prev.norm() * state.dxbar.norm());
@@ -103,8 +123,8 @@ DampedNewtonResult DampedNewtonSolver::solve(
       lagrangian_walk_along_constraints(state);
     }
 
-    if (!state.x_j.allFinite() ||
-        (evaluate_constraints(state.x_j, state).array() > 100. * settings.eps)
+    if (state.persistent_bound_violation || !state.x_j.allFinite() ||
+        (evaluate_constraints(state.x_j, state).array() >= settings.eps)
             .any()) {
       state.persistent_bound_violation = true;
       break;
@@ -130,7 +150,6 @@ DampedNewtonResult DampedNewtonSolver::solve(
       sol.iteration_history->F.push_back(state.F);
       sol.iteration_history->lambda.push_back(state.lambda);
     }
-    // bump n_it
     ++state.n_iterations;
   }
 
@@ -268,177 +287,154 @@ void DampedNewtonSolver::check_stagnation(
 
 void DampedNewtonSolver::constrain_step_to_feasible_region(
     DampedNewtonSolverState &state) const {
-  Eigen::VectorXd c_x = evaluate_constraints(state.x, state);
-  Eigen::VectorXd c_x_j = evaluate_constraints(state.x_j, state);
-  state.violated_constraints.clear();
-  // TODO: just use c_x.size()?
-  for (Eigen::Index i = 0; i < static_cast<Eigen::Index>(state.n_constraints);
-       ++i) {
-    if (c_x_j(i) >= this->settings.eps) {
-      double lambda_i = c_x(i) / (c_x(i) - c_x_j(i));
-      state.violated_constraints.emplace_back(i, lambda_i);
+  const Eigen::VectorXd c_x = evaluate_constraints(state.x, state);
+  auto &crossings = state.violated_constraints;
+  crossings.clear();
+  for (Eigen::Index i = 0; i < state.n_constraints; ++i) {
+    if (state.c_x_j[i] >= settings.eps) {
+      // The ratio alone measures a fraction of the damped trial.
+      const double fraction = c_x[i] / (c_x[i] - state.c_x_j[i]);
+      crossings.emplace_back(i, state.lambda * fraction);
     }
   }
-  if (!state.violated_constraints.empty()) {
-    // Sort list
-    std::sort(state.violated_constraints.begin(),
-              state.violated_constraints.end(),
-              [](const auto &a, const auto &b) { return a.second < b.second; });
-    // Update lambda and x_j
-    state.lambda *= state.violated_constraints.front().second;
-    state.x_j = state.x + state.lambda * state.dx;
-  }
+  std::sort(crossings.begin(), crossings.end(),
+            [](const auto &a, const auto &b) { return a.second < b.second; });
+  state.lambda = crossings.front().second;
+  state.x_j = state.x + state.lambda * state.dx;
 }
 
-std::tuple<Eigen::VectorXd, Eigen::VectorXd, double>
-DampedNewtonSolver::solve_subject_to_constraints(
-    const Eigen::VectorXd &x, const Eigen::MatrixXd &Jx,
-    const Eigen::VectorXd &c_x, const Eigen::MatrixXd &c_prime) const {
+Eigen::VectorXd DampedNewtonSolver::solve_subject_to_constraints(
+    const Eigen::VectorXd &x, const Eigen::MatrixXd &J,
+    const Eigen::MatrixXd &A, const Eigen::VectorXd &b) const {
+  const Eigen::Index n = x.size(), m = A.rows();
+  if (m == 0)
+    return x;
 
-  const Eigen::Index n_x = x.size();
-  const Eigen::Index n_c = c_x.size();
+  // Scale the quadratic part of the KKT system to match the normalised
+  // constraints. This only changes the units of the Lagrange multipliers.
+  Eigen::MatrixXd H = J.transpose() * J;
+  H.diagonal().array() += settings.regularisation;
+  const double scale = H.norm();
+  if (scale > 0.)
+    H /= scale;
+  Eigen::MatrixXd kkt = Eigen::MatrixXd::Zero(n + m, n + m);
+  kkt.topLeftCorner(n, n) = H;
+  kkt.topRightCorner(n, m) = A.transpose();
+  kkt.bottomLeftCorner(m, n) = A;
 
-  Eigen::MatrixXd JTJ_reg =
-      Jx.transpose() * Jx +
-      this->settings.regularisation * Eigen::MatrixXd::Identity(n_x, n_x);
-
-  double norm = static_cast<double>(n_x * n_x) / JTJ_reg.norm();
-  // KKT = np.block([[JTJ_reg * norm, c_prime.T], [c_prime, np.zeros((n_c,
-  // n_c))]]) Top left - JTJ_reg * norm top right - c_prime.T bottom left -
-  // c_prime bottom right - zeros
-  Eigen::MatrixXd KKT = Eigen::MatrixXd::Zero(n_x + n_c, n_x + n_c);
-  KKT.topLeftCorner(n_x, n_x) = JTJ_reg * norm;
-  KKT.topRightCorner(n_x, n_c) = c_prime.transpose();
-  KKT.bottomLeftCorner(n_c, n_x) = c_prime;
-  Eigen::VectorXd rhs = Eigen::VectorXd::Zero(n_x + n_c);
-  rhs.tail(n_c) = -c_x;
-  // Get conditon number from SVD
-  Eigen::JacobiSVD<Eigen::MatrixXd> svd(KKT, Eigen::ComputeFullU |
+  Eigen::JacobiSVD<Eigen::MatrixXd> svd(kkt, Eigen::ComputeFullU |
                                                  Eigen::ComputeFullV);
-  double cond = svd.singularValues()(0) /
-                svd.singularValues()(svd.singularValues().size() - 1);
-  Eigen::VectorXd dx_lambda;
-  if (cond < this->settings.condition_threshold_lu) {
-    // LU solve
-    Eigen::PartialPivLU<Eigen::MatrixXd> lu(KKT);
-    dx_lambda = lu.solve(rhs);
-    // dx_lambda = KKT.partialPivLu().solve(rhs);
-  } else if (cond < this->settings.condition_threshold_lstsq) {
-    // LSTSQ solve in np
-    // Here using the SVD seems closest equivalent
-    dx_lambda = svd.solve(rhs);
-  } else {
-    // Python fallback is manual pseudo-inverse with SVD
-    Eigen::VectorXd s = svd.singularValues();
-    // cwiseInverse doesn't use a threshold
-    Eigen::VectorXd s_inv = s.unaryExpr(
-        [](double val) { return (val > 1.0e-12) ? 1.0 / val : 0.0; });
-    dx_lambda =
-        svd.matrixV() * s_inv.asDiagonal() * svd.matrixU().transpose() * rhs;
-    // This might just be equivalent to what svd.solve() does internally?
-    // Other options - ColPivHouseholderQR
-    // Eigen::ColPivHouseholderQR<Eigen::MatrixXd> qr(KKT);
-    // dx_lambda = qr.solve(rhs);
+  const auto &values = svd.singularValues();
+  const bool use_lu =
+      values[n + m - 1] > values[0] / settings.condition_threshold_lu;
+  Eigen::PartialPivLU<Eigen::MatrixXd> lu;
+  if (use_lu)
+    lu.compute(kkt);
+  else
+    svd.setThreshold(settings.eps * static_cast<double>(n + m));
+
+  // Reuse the factorisation for one correction if subtracting a large
+  // displacement loses the small offset of an active boundary.
+  auto correction = [&](const Eigen::VectorXd &residual) -> Eigen::VectorXd {
+    Eigen::VectorXd rhs = Eigen::VectorXd::Zero(n + m);
+    rhs.tail(m) = -residual;
+    if (use_lu)
+      return lu.solve(rhs).head(n);
+    return svd.solve(rhs).head(n);
+  };
+  const Eigen::VectorXd point = x + correction(A * x + b);
+  const Eigen::VectorXd Ax = A * point;
+  const Eigen::VectorXd residual = Ax + b;
+  const Eigen::VectorXd terms = A.cwiseAbs() * point.cwiseAbs();
+  const Eigen::ArrayXd tolerance =
+      settings.eps * (terms + b.cwiseAbs()).array().min(1.);
+  if (((residual.array() != 0.) && (residual.array().abs() >= tolerance))
+          .any()) {
+    // Allow for cancellation along oblique boundaries. A bound on a
+    // single coordinate needs no inward shift.
+    const Eigen::VectorXd margin = settings.eps * (terms - Ax.cwiseAbs());
+    const Eigen::VectorXd refined = point + correction(residual + margin);
+    const Eigen::VectorXd error = A * refined + b;
+    // Parallel bounds need not have a common boundary. Reduce the largest
+    // violation first, then improve accuracy without losing feasibility.
+    const bool improved =
+        residual.maxCoeff() >= settings.eps
+            ? error.maxCoeff() < residual.maxCoeff()
+            : error.maxCoeff() < settings.eps &&
+                  error.cwiseAbs().maxCoeff() < residual.cwiseAbs().maxCoeff();
+    if (improved)
+      return refined;
   }
-  Eigen::VectorXd dx = dx_lambda.head(n_x);
-  Eigen::VectorXd lambdas = dx_lambda.tail(n_c);
-  return {x + dx, lambdas, cond};
+  return point;
 }
 
 void DampedNewtonSolver::lagrangian_walk_along_constraints(
     DampedNewtonSolverState &state) const {
-  // Separate active/inactive constraints
-  std::vector<int> act_ind_temp;
-  std::vector<int> inact_ind_temp;
-  for (const auto &vc : state.violated_constraints) {
-    int i = static_cast<int>(vc.first);
-    double frac = vc.second;
-    if (frac < this->settings.eps) {
-      act_ind_temp.push_back(i);
-    } else {
-      inact_ind_temp.push_back(i);
-    }
-  }
-  Eigen::VectorXi active_constraint_indices = Eigen::Map<Eigen::VectorXi>(
-      act_ind_temp.data(), static_cast<Eigen::Index>(act_ind_temp.size()));
-  Eigen::VectorXi inactive_constraint_indices = Eigen::Map<Eigen::VectorXi>(
-      inact_ind_temp.data(), static_cast<Eigen::Index>(inact_ind_temp.size()));
-  Eigen::VectorXd x_n = state.x + state.dx;
-  Eigen::VectorXd c_newton =
-      evaluate_constraints(x_n, state)(active_constraint_indices);
-  Eigen::MatrixXd c_A = (state.linear_constraints.first)(
-      active_constraint_indices, Eigen::indexing::all);
-  state.persistent_bound_violation = false;
-  Eigen::VectorXd x_m;
-  if (c_A.rows() > 0 &&
-      Eigen::FullPivLU<Eigen::MatrixXd>(c_A).rank() == state.dx.size()) {
-    Eigen::Index n_act = active_constraint_indices.size();
-    for (Eigen::Index i_rm = 0; i_rm < n_act; ++i_rm) {
-      std::vector<int> p_act_ind_temp;
-      for (Eigen::Index i = 0; i < n_act; ++i) {
-        if (i != i_rm) {
-          p_act_ind_temp.push_back(active_constraint_indices[i]);
-        }
-      }
-      Eigen::VectorXi potential_active_indices = Eigen::Map<Eigen::VectorXi>(
-          p_act_ind_temp.data(),
-          static_cast<Eigen::Index>(p_act_ind_temp.size()));
-      c_newton = evaluate_constraints(state.x + state.dx,
-                                      state)(potential_active_indices);
-      c_A = (state.linear_constraints.first)(potential_active_indices,
-                                             Eigen::indexing::all);
-      x_m = std::get<0>(
-          solve_subject_to_constraints(x_n, state.J, c_newton, c_A));
-      if (evaluate_constraints(x_m, state)(active_constraint_indices[i_rm]) <
-          0.0) {
+  const auto &A = state.linear_constraints.first;
+  const auto &b = state.linear_constraints.second;
+  std::vector<Eigen::Index> active;
+  for (const auto &[i, fraction] : state.violated_constraints)
+    if (fraction < settings.eps)
+      active.push_back(i);
+
+  const Eigen::VectorXd trial = state.x + state.dx;
+  auto project = [&](const auto &indices) {
+    return solve_subject_to_constraints(
+        trial, state.J, A(indices, Eigen::indexing::all), b(indices));
+  };
+
+  // At a corner, release a boundary only if moving along the others
+  // takes us inside it. Otherwise keep all active constraints.
+  Eigen::VectorXd point;
+  if (static_cast<Eigen::Index>(active.size()) >= state.x.size() &&
+      Eigen::FullPivLU<Eigen::MatrixXd>(A(active, Eigen::indexing::all))
+              .rank() == state.x.size()) {
+    for (auto it = active.begin(); it != active.end(); ++it) {
+      auto remaining = active;
+      remaining.erase(remaining.begin() + (it - active.begin()));
+      const Eigen::VectorXd candidate = project(remaining);
+      if (A.row(*it).dot(candidate) + b[*it] < 0.) {
+        point = candidate;
         break;
       }
     }
-  } else {
-    x_m =
-        std::get<0>(solve_subject_to_constraints(x_n, state.J, c_newton, c_A));
   }
-  // Update dx, lambda
-  state.dx = x_m - state.x;
-  LambdaBounds lambda_bounds_new =
-      this->settings.lambda_bounds_func(state.dx, state.x);
-  state.lambda = lambda_bounds_new.second;
-  state.x_j = state.x + state.lambda * state.dx;
-  // Check feasibility
-  Eigen::VectorXd x_j_min = state.x + lambda_bounds_new.first * state.dx;
-  if (!x_j_min.allFinite() ||
-      (evaluate_constraints(x_j_min, state).array() > 100. * settings.eps)
-          .any()) {
+  if (!point.size())
+    point = project(active);
+
+  // For the fixed linear solve B, the derivative at t = 0 of
+  // 0.5 ||B F(x + t v)||^2 is -dx dot (B J v). For a full-rank Jacobian
+  // B J v = v. Test the slope directly to avoid differencing close norms.
+  const Eigen::VectorXd v = point - state.x;
+  const Eigen::VectorXd change =
+      state.jacobian_rank == v.size() ? v : solve_linear(state.J * v, state);
+  const double roundoff = static_cast<double>(v.size()) * settings.eps *
+                          state.dx.cwiseAbs().dot(change.cwiseAbs());
+  if (v.norm() < settings.eps || state.dx.dot(change) <= roundoff) {
     state.persistent_bound_violation = true;
     return;
   }
-  Eigen::VectorXd F_j_min = state.F_func(x_j_min);
-  Eigen::VectorXd dxbar_j_min = solve_linear(-F_j_min, state);
-  double dxbar_j_min_norm = dxbar_j_min.norm();
-  if (dxbar_j_min_norm > state.dx_norm ||
-      state.dx.norm() < this->settings.eps) {
-    state.persistent_bound_violation = true;
-  }
-  // Check newly violated inactive constraints
-  Eigen::Index n_inactive = inactive_constraint_indices.size();
-  Eigen::VectorXd c_x_j =
-      evaluate_constraints(state.x_j, state)(inactive_constraint_indices);
-  if ((c_x_j.array() >= this->settings.eps).any()) {
-    Eigen::VectorXd c_x =
-        evaluate_constraints(state.x, state)(inactive_constraint_indices);
-    std::vector<std::pair<Eigen::Index, double>> newly_violated_constraints;
-    for (Eigen::Index k = 0; k < n_inactive; ++k) {
-      if (c_x_j[k] >= this->settings.eps) {
-        double frac = c_x[k] / (c_x[k] - c_x_j[k]);
-        newly_violated_constraints.emplace_back(inactive_constraint_indices[k],
-                                                frac);
-      }
+
+  // Backtracking uses the projected direction and its bounds, but still
+  // compares the correction norm with the original Newton step norm.
+  state.dx = v;
+  state.lambda_bounds = settings.lambda_bounds_func(state.dx, state.x);
+  state.lambda = state.lambda_bounds.second;
+  state.x_j =
+      state.lambda == 1. ? point : (state.x + state.lambda * state.dx).eval();
+
+  // Projection can cross a boundary that the original trial satisfied.
+  state.c_x_j = evaluate_constraints(state.x_j, state);
+  if ((state.c_x_j.array() >= settings.eps).any()) {
+    constrain_step_to_feasible_region(state);
+    if (state.lambda <= 0.) {
+      state.persistent_bound_violation = true;
+      return;
     }
-    std::sort(newly_violated_constraints.begin(),
-              newly_violated_constraints.end(),
-              [](auto &a, auto &b) { return a.second < b.second; });
-    if (!newly_violated_constraints.empty()) {
-      state.lambda *= newly_violated_constraints[0].second;
+    // The shortened step can round just outside the new boundary.
+    if ((evaluate_constraints(state.x_j, state).array() >= settings.eps)
+            .any()) {
+      state.lambda *= 0.5;
       state.x_j = state.x + state.lambda * state.dx;
     }
   }
@@ -466,9 +462,11 @@ void DampedNewtonSolver::posteriori_loop(DampedNewtonSolverState &state) const {
       state.dx_prev = state.dx;
       state.require_posteriori_loop = false;
     } else {
-      if (std::abs(state.lambda - state.lambda_bounds.first) <
-          this->settings.eps) {
+      // A boundary can already have limited the step below the minimum.
+      // Backtracking must never enlarge such a step.
+      if (state.lambda - state.lambda_bounds.first < settings.eps) {
         state.minimum_lambda = true;
+        break;
       }
       double h_j = (2.0 / state.lambda) *
                    (dxbar_j - (1.0 - state.lambda) * state.dx).norm() /
@@ -477,6 +475,11 @@ void DampedNewtonSolver::posteriori_loop(DampedNewtonSolverState &state) const {
       state.lambda = std::min(lambda_j, state.lambda / 2.0);
       state.lambda = std::max(state.lambda, state.lambda_bounds.first);
       x_j = state.x + state.lambda * state.dx;
+      if (!x_j.allFinite() ||
+          (evaluate_constraints(x_j, state).array() >= settings.eps).any()) {
+        state.persistent_bound_violation = true;
+        break;
+      }
       Eigen::VectorXd F_j = state.F_func(x_j);
       dxbar_j = solve_linear(-F_j, state);
       dxbar_j_norm = dxbar_j.norm();
